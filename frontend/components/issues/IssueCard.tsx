@@ -67,6 +67,7 @@ export const IssueCard: React.FC<IssueCardProps> = ({
   };
 
   const stepLevel = getStepLevel(issue.status);
+  const citizenImages = issue.images?.filter((image) => image.trim()) || [];
 
   return (
     <Card
@@ -151,29 +152,27 @@ export const IssueCard: React.FC<IssueCardProps> = ({
         </div>
 
         {/* Image thumbnail with Evidence Tag */}
-        {issue.images && issue.images.length > 0 && (
-          <div className="mb-4 rounded-xl overflow-hidden h-36 bg-slate-100 dark:bg-slate-800 relative border border-slate-200 dark:border-slate-700">
-            <IssueImage
-              src={issue.images[0]}
-              alt={issue.title}
-              priority={imagePriority}
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-            />
-            <span className="absolute top-2 left-2 bg-black/75 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-              📸 Citizen Proof
+        <div className="mb-4 rounded-xl overflow-hidden h-36 bg-slate-100 dark:bg-slate-800 relative border border-slate-200 dark:border-slate-700">
+          <IssueImage
+            src={citizenImages[0]}
+            alt={issue.title}
+            priority={imagePriority}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+          <span className="absolute top-2 left-2 bg-black/75 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+            {citizenImages.length > 0 ? "📸 Citizen Proof" : "Default image"}
+          </span>
+          {issue.status === "resolved" && (
+            <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs">
+              ✓ Fix Verified
             </span>
-            {issue.status === "resolved" && (
-              <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs">
-                ✓ Fix Verified
-              </span>
-            )}
-            {issue.images.length > 1 && (
-              <span className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
-                +{issue.images.length - 1} photos
-              </span>
-            )}
-          </div>
-        )}
+          )}
+          {citizenImages.length > 1 && (
+            <span className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+              +{citizenImages.length - 1} photos
+            </span>
+          )}
+        </div>
       </div>
 
       <div>

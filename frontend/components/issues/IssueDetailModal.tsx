@@ -75,6 +75,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
   if (!issue) return null;
 
   const currentDeptName = issue.assignedDepartment?.name || "Pending Municipal Routing";
+  const citizenImages = issue.images?.filter((image) => image.trim()) || [];
 
   const handleResolutionFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -600,23 +601,21 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
               </div>
 
               {/* Citizen Photo Proof */}
-              {issue.images && issue.images.length > 0 && (
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                    Citizen Photo Proof
-                  </h4>
-                  <div className="grid grid-cols-2 gap-3">
-                    {issue.images.map((img, idx) => (
-                      <div
-                        key={idx}
-                        className="h-44 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-                      >
-                        <IssueImage src={img} alt="Citizen proof" priority={idx < 2} sizes="(max-width: 640px) 50vw, 300px" />
-                      </div>
-                    ))}
-                  </div>
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                  {citizenImages.length > 0 ? "Citizen Photo Proof" : "Issue illustration"}
+                </h4>
+                <div className="grid grid-cols-2 gap-3">
+                  {(citizenImages.length > 0 ? citizenImages : [undefined]).map((img, idx) => (
+                    <div
+                      key={idx}
+                      className="h-44 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                    >
+                      <IssueImage src={img} alt="Citizen proof" priority={idx < 2} sizes="(max-width: 640px) 50vw, 300px" />
+                    </div>
+                  ))}
                 </div>
-              )}
+              </div>
 
               {/* Official Completion Proof */}
               {issue.resolutionImages && issue.resolutionImages.length > 0 && (

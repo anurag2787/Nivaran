@@ -14,10 +14,19 @@ interface IssueImageProps {
 
 const cloudinaryLoader = ({ src, width }: ImageLoaderProps) => getIssueImageUrl(src, width);
 const MAX_RETRIES = 2;
+const DEFAULT_ISSUE_IMAGE = "/default.png";
 
 export function IssueImage(props: IssueImageProps) {
+  const src = props.src?.trim() || DEFAULT_ISSUE_IMAGE;
   // Changing the photo must also reset any previous load failure or pending retry.
-  return <IssueImageRequest key={props.src} {...props} />;
+  return (
+    <IssueImageRequest
+      key={src}
+      {...props}
+      src={src}
+      alt={src === DEFAULT_ISSUE_IMAGE ? "Default civic issue illustration" : props.alt}
+    />
+  );
 }
 
 function IssueImageRequest({
@@ -58,7 +67,7 @@ function IssueImageRequest({
           fill
           sizes={sizes}
           loader={optimize ? cloudinaryLoader : undefined}
-          unoptimized={!optimize}
+          unoptimized={!optimize && src !== DEFAULT_ISSUE_IMAGE}
           loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : "auto"}
           className={`${className} ${status === "retrying" || status === "failed" ? "opacity-0" : ""}`}

@@ -65,6 +65,8 @@ function SingleIssueContent() {
     );
   }
 
+  const citizenImages = issue.images?.filter((image) => image.trim()) || [];
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
       <Navbar />
@@ -131,20 +133,18 @@ function SingleIssueContent() {
             </p>
           </div>
 
-          {issue.images && issue.images.length > 0 && (
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
-                Original Citizen Photo Evidence
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {issue.images.map((img, i) => (
-                  <div key={i} className="h-60 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700">
-                    <IssueImage src={img} alt="Evidence" priority={i < 2} sizes="(max-width: 640px) 100vw, 400px" />
-                  </div>
-                ))}
-              </div>
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+              {citizenImages.length > 0 ? "Original Citizen Photo Evidence" : "Issue illustration"}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {(citizenImages.length > 0 ? citizenImages : [undefined]).map((img, i) => (
+                <div key={i} className="h-60 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700">
+                  <IssueImage src={img} alt="Evidence" priority={i < 2} sizes="(max-width: 640px) 100vw, 400px" />
+                </div>
+              ))}
             </div>
-          )}
+          </div>
 
           {issue.resolutionImages && issue.resolutionImages.length > 0 && (
             <div>

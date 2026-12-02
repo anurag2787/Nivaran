@@ -5,6 +5,7 @@ import { ImageMetadata, Issue, MUNICIPAL_DEPARTMENTS } from "@/types";
 import { CategoryBadge, StatusBadge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { api } from "@/services/api";
+import { IssueImage } from "./IssueImage";
 
 interface IssueDetailModalProps {
   issue: Issue | null;
@@ -104,6 +105,8 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
 
   const performResolutionUpload = async (file: File) => {
     setIsUploadingResolution(true);
+    setResolutionPhoto("");
+    setUploadedResolutionMeta(null);
     setResolutionUploadProgress(10);
     setResolutionUploadError("");
 
@@ -144,6 +147,10 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
 
   const handleResolveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (resolvePhotoInputMode === "upload" && resolutionFile && (isUploadingResolution || !resolutionPhoto)) {
+      setResolveError(isUploadingResolution ? "Please wait for the resolution photo to finish uploading." : "The resolution photo has not uploaded. Please retry the upload or remove it before submitting.");
+      return;
+    }
     if (!resolutionRemarks.trim()) {
       setResolveError("Remediation and resolution remarks are required.");
       return;
@@ -443,6 +450,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   variant="primary"
                   size="sm"
                   className="bg-emerald-600 hover:bg-emerald-700"
+                  disabled={resolvePhotoInputMode === "upload" && isUploadingResolution}
                 >
                   Confirm & Mark Resolved
                 </Button>
@@ -603,7 +611,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                         key={idx}
                         className="h-44 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                       >
-                        <img src={img} alt="Citizen proof" className="w-full h-full object-cover" />
+                        <IssueImage src={img} alt="Citizen proof" priority={idx < 2} sizes="(max-width: 640px) 50vw, 300px" />
                       </div>
                     ))}
                   </div>
@@ -623,7 +631,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                         key={idx}
                         className="h-44 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border-2 border-emerald-500 relative"
                       >
-                        <img src={img} alt="Resolution proof" className="w-full h-full object-cover" />
+                        <IssueImage src={img} alt="Resolution proof" priority={idx < 2} sizes="(max-width: 640px) 50vw, 300px" />
                         <span className="absolute bottom-2 left-2 bg-emerald-700/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
                           Verified Work
                         </span>

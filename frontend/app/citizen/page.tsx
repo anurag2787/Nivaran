@@ -204,10 +204,11 @@ export default function CitizenPage() {
               </div>
             ) : myIssues.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {myIssues.map((issue) => (
+                {myIssues.map((issue, index) => (
                   <IssueCard
                     key={issue.id || issue._id}
                     issue={issue}
+                    imagePriority={index < 2}
                     onSelect={(selected) => setSelectedIssue(selected)}
                   />
                 ))}

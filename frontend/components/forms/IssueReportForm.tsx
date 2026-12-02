@@ -179,6 +179,8 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
 
   const performUpload = async (file: File) => {
     setIsUploading(true);
+    setUploadedImageUrl("");
+    setUploadedImageMeta(null);
     setUploadProgress(10);
     setUploadError("");
 
@@ -218,6 +220,10 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (imageInputMode === "upload" && selectedFile && (isUploading || !uploadedImageUrl)) {
+      setError(isUploading ? "Please wait for your photo to finish uploading." : "Your photo has not uploaded. Please retry the upload or remove it before submitting.");
+      return;
+    }
     if (!title.trim() || !description.trim() || !address.trim()) {
       setError("Please fill in title, description, and street address.");
       return;
@@ -688,7 +694,7 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
             Cancel
           </Button>
         )}
-        <Button type="submit" variant="primary" size="md" isLoading={isSubmitting}>
+        <Button type="submit" variant="primary" size="md" isLoading={isSubmitting} disabled={imageInputMode === "upload" && isUploading}>
           Submit Grievance →
         </Button>
       </div>

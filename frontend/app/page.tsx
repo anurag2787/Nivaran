@@ -6,6 +6,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { IssueCard } from "@/components/issues/IssueCard";
+import { IssueImage } from "@/components/issues/IssueImage";
 import { IssueFilter } from "@/components/issues/IssueFilter";
 import { IssueDetailModal } from "@/components/issues/IssueDetailModal";
 import { Issue, OverviewStats, User, UserRole } from "@/types";
@@ -208,12 +209,14 @@ export default function HomePage() {
                 {activeSpotlight && (
                   <div className="space-y-4">
                     <div className="h-44 rounded-2xl overflow-hidden relative border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                      <img
+                      <IssueImage
                         src={
                           activeSpotlight.resolutionImages?.[0] ||
                           activeSpotlight.images?.[0]
                         }
                         alt={activeSpotlight.title}
+                        priority
+                        sizes="(max-width: 1024px) 100vw, 450px"
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute top-2 left-2 flex items-center gap-1 bg-black/75 backdrop-blur-xs text-white text-[11px] font-bold px-2.5 py-1 rounded-lg">
@@ -393,10 +396,11 @@ export default function HomePage() {
           {/* Issues Grid */}
           {filteredIssues.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredIssues.map((issue) => (
+              {filteredIssues.map((issue, index) => (
                 <IssueCard
                   key={issue.id || issue._id}
                   issue={issue}
+                  imagePriority={index < 3}
                   onSupport={handleSupport}
                   onSelect={(selected) => setSelectedIssue(selected)}
                 />

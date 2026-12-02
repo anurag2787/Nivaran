@@ -4,17 +4,20 @@ import React, { useState } from "react";
 import { Issue, IssueStatus } from "@/types";
 import { CategoryBadge, StatusBadge } from "../ui/Badge";
 import { Card } from "../ui/Card";
+import { IssueImage } from "./IssueImage";
 
 interface IssueCardProps {
   issue: Issue;
   onSupport?: (issueId: string) => void;
   onSelect?: (issue: Issue) => void;
+  imagePriority?: boolean;
 }
 
 export const IssueCard: React.FC<IssueCardProps> = ({
   issue,
   onSupport,
   onSelect,
+  imagePriority = false,
 }) => {
   const [supportCount, setSupportCount] = useState(issue.supportCount);
   const [hasSupported, setHasSupported] = useState(issue.hasSupported || false);
@@ -150,9 +153,10 @@ export const IssueCard: React.FC<IssueCardProps> = ({
         {/* Image thumbnail with Evidence Tag */}
         {issue.images && issue.images.length > 0 && (
           <div className="mb-4 rounded-xl overflow-hidden h-36 bg-slate-100 dark:bg-slate-800 relative border border-slate-200 dark:border-slate-700">
-            <img
+            <IssueImage
               src={issue.images[0]}
               alt={issue.title}
+              priority={imagePriority}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             />
             <span className="absolute top-2 left-2 bg-black/75 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">

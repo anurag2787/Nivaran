@@ -95,10 +95,11 @@ export default function MyIssuesPage() {
 
         {filtered.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filtered.map((issue) => (
+            {filtered.map((issue, index) => (
               <IssueCard
                 key={issue.id || issue._id}
                 issue={issue}
+                imagePriority={index < 3}
                 onSelect={(selected) => setSelectedIssue(selected)}
               />
             ))}

@@ -451,10 +451,11 @@ export default function OfficerPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredIssues.map((issue) => (
+            {filteredIssues.map((issue, index) => (
               <div key={issue.id || issue._id} className="relative group">
                 <IssueCard
                   issue={issue}
+                  imagePriority={index < 3}
                   onSelect={(selected) => setSelectedIssue(selected)}
                 />
               </div>

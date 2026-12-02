@@ -9,6 +9,7 @@ import { CategoryBadge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Issue } from "@/types";
 import { api } from "@/services/api";
+import { IssueImage } from "@/components/issues/IssueImage";
 
 function SingleIssueContent() {
   const params = useParams();
@@ -138,7 +139,7 @@ function SingleIssueContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {issue.images.map((img, i) => (
                   <div key={i} className="h-60 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700">
-                    <img src={img} alt="Evidence" className="w-full h-full object-cover" />
+                    <IssueImage src={img} alt="Evidence" priority={i < 2} sizes="(max-width: 640px) 100vw, 400px" />
                   </div>
                 ))}
               </div>
@@ -153,7 +154,7 @@ function SingleIssueContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {issue.resolutionImages.map((img, i) => (
                   <div key={i} className="h-60 rounded-2xl overflow-hidden border-2 border-emerald-500">
-                    <img src={img} alt="Resolution" className="w-full h-full object-cover" />
+                    <IssueImage src={img} alt="Resolution" priority={i < 2} sizes="(max-width: 640px) 100vw, 400px" />
                   </div>
                 ))}
               </div>

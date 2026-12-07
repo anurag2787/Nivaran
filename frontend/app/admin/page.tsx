@@ -8,12 +8,12 @@ import { StatusBadge, CategoryBadge } from "@/components/ui/Badge";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Button } from "@/components/ui/Button";
 import { IssueDetailModal } from "@/components/issues/IssueDetailModal";
+import { DisclosureApprovals } from "@/components/corruption/DisclosureApprovals";
 import {
   User,
   Issue,
   IssueStatus,
-  MUNICIPAL_DEPARTMENTS,
-  MunicipalDepartment,
+  OFFICER_DEPARTMENTS,
 } from "@/types";
 import { mockIssues, mockStats } from "@/services/mockData";
 import { api } from "@/services/api";
@@ -28,7 +28,7 @@ export default function AdminPage() {
   const [routingError, setRoutingError] = useState<string | null>(null);
 
   // Active Admin View Tab: "officers" | "grievances" | "performance"
-  const [activeAdminTab, setActiveAdminTab] = useState<"officers" | "grievances" | "performance">("officers");
+  const [activeAdminTab, setActiveAdminTab] = useState<"officers" | "grievances" | "performance" | "disclosures">("officers");
 
   // Officers & Users Management State
   const [officers, setOfficers] = useState<User[]>([]);
@@ -36,7 +36,7 @@ export default function AdminPage() {
   const [newOfficerEmail, setNewOfficerEmail] = useState("");
   const [newOfficerName, setNewOfficerName] = useState("");
   const [newOfficerDeptCode, setNewOfficerDeptCode] = useState(
-    MUNICIPAL_DEPARTMENTS[0].code
+    OFFICER_DEPARTMENTS[0].code
   );
   const [isAssigning, setIsAssigning] = useState(false);
   const [officerSuccessMsg, setOfficerSuccessMsg] = useState<string | null>(null);
@@ -148,8 +148,8 @@ export default function AdminPage() {
     setOfficerSuccessMsg(null);
 
     const targetDept =
-      MUNICIPAL_DEPARTMENTS.find((d) => d.code === newOfficerDeptCode) ||
-      MUNICIPAL_DEPARTMENTS[0];
+      OFFICER_DEPARTMENTS.find((d) => d.code === newOfficerDeptCode) ||
+      OFFICER_DEPARTMENTS[0];
 
     try {
       const assigned = await api.assignOfficerDepartment({
@@ -177,7 +177,7 @@ export default function AdminPage() {
     officerEmail: string,
     newDeptCode: string
   ) => {
-    const targetDept = MUNICIPAL_DEPARTMENTS.find((d) => d.code === newDeptCode);
+    const targetDept = OFFICER_DEPARTMENTS.find((d) => d.code === newDeptCode);
     if (!targetDept) return;
 
     try {
@@ -197,7 +197,7 @@ export default function AdminPage() {
 
   // Direct 1-click promote any registered user to an officer
   const handlePromoteUserToOfficer = async (user: User, deptCode: string) => {
-    const targetDept = MUNICIPAL_DEPARTMENTS.find((d) => d.code === deptCode) || MUNICIPAL_DEPARTMENTS[0];
+    const targetDept = OFFICER_DEPARTMENTS.find((d) => d.code === deptCode) || OFFICER_DEPARTMENTS[0];
 
     try {
       await api.assignOfficerDepartment({
@@ -224,9 +224,9 @@ export default function AdminPage() {
     setEditFormPhone(officer.phone || "");
     setEditFormRole((officer.role as any) || "officer");
     const currentDept =
-      MUNICIPAL_DEPARTMENTS.find(
+      OFFICER_DEPARTMENTS.find(
         (d) => d.code === officer.departmentCode || d.name === officer.departmentName
-      ) || MUNICIPAL_DEPARTMENTS[0];
+      ) || OFFICER_DEPARTMENTS[0];
     setEditFormDeptCode(officer.departmentCode || currentDept.code);
     setEditFormDeptName(officer.departmentName || currentDept.name);
   };
@@ -238,7 +238,7 @@ export default function AdminPage() {
     setOfficerErrorMsg(null);
     setOfficerSuccessMsg(null);
 
-    const dept = MUNICIPAL_DEPARTMENTS.find((d) => d.code === editFormDeptCode);
+    const dept = OFFICER_DEPARTMENTS.find((d) => d.code === editFormDeptCode);
     const finalDeptName =
       editFormDeptName.trim() || (dept ? dept.name : "Public Works Department (PWD)");
     const finalDeptCode = editFormDeptCode || (dept ? dept.code : "PWD");
@@ -376,7 +376,15 @@ export default function AdminPage() {
           >
             📊 Department Performance Breakdown
           </button>
+          <button
+            onClick={() => setActiveAdminTab("disclosures")}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer ${activeAdminTab === "disclosures" ? "bg-purple-600 text-white" : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800"}`}
+          >
+            Identity Disclosure Approvals
+          </button>
         </div>
+
+        {activeAdminTab === "disclosures" && currentUser?.role === "admin" && <DisclosureApprovals />}
 
         {/* TAB 1: OFFICER DESIGNATION & ORGANIZATION ALLOCATION */}
         {activeAdminTab === "officers" && (
@@ -417,7 +425,7 @@ export default function AdminPage() {
                       Make Anyone an Officer & Specify Their Organization
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Enter any person&apos;s email address to appoint them as a Field Officer and assign their authorized municipal department/organization. When that person logs in, their profile will be locked to this organization.
+                      Enter any person&apos;s email address to appoint them as an officer and assign their department, including Crime Branch Investigation (CBI). When that person logs in, their profile will be locked to this organization.
                     </p>
                   </div>
                 </div>
@@ -482,20 +490,26 @@ export default function AdminPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
-                        Specify Organization / Field <span className="text-rose-500">*</span>
+                      <label htmlFor="appointment-department" className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                        Assign Department / Organization <span className="text-rose-500">*</span>
                       </label>
                       <select
+                        id="appointment-department"
                         value={newOfficerDeptCode}
                         onChange={(e) => setNewOfficerDeptCode(e.target.value)}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
                       >
-                        {MUNICIPAL_DEPARTMENTS.map((dept) => (
+                        {OFFICER_DEPARTMENTS.map((dept) => (
                           <option key={dept.code} value={dept.code}>
-                            {dept.icon} {dept.name} ({dept.code}) - {dept.category}
+                            {dept.icon} {dept.name} ({dept.code}) - {dept.code === "CBI" ? "Corruption investigations" : dept.category}
                           </option>
                         ))}
                       </select>
+                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                        {newOfficerDeptCode === "CBI"
+                          ? "This officer will investigate private corruption reports through the existing officer dashboard. Ward codes are not required."
+                          : "Select Crime Branch Investigation (CBI) to appoint a corruption investigation officer."}
+                      </p>
                     </div>
                   </div>
 
@@ -547,11 +561,11 @@ export default function AdminPage() {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {officers.map((officer) => {
                         const currentDept =
-                          MUNICIPAL_DEPARTMENTS.find(
+                          OFFICER_DEPARTMENTS.find(
                             (d) =>
                               d.code === officer.departmentCode ||
                               d.name === officer.departmentName
-                          ) || MUNICIPAL_DEPARTMENTS[0];
+                          ) || OFFICER_DEPARTMENTS[0];
 
                         return (
                           <tr
@@ -585,19 +599,20 @@ export default function AdminPage() {
                               </span>
                             </td>
                             <td className="py-3.5 px-4 capitalize font-medium text-slate-600 dark:text-slate-400">
-                              {currentDept.category}
+                              {currentDept.code === "CBI" ? "Corruption investigations" : currentDept.category}
                             </td>
                             <td className="py-3.5 px-4">
                               <select
+                                aria-label={`Change department for ${officer.name}`}
                                 value={officer.departmentCode || currentDept.code}
                                 onChange={(e) =>
                                   handleQuickOfficerReassign(officer.email, e.target.value)
                                 }
                                 className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
                               >
-                                {MUNICIPAL_DEPARTMENTS.map((dept) => (
+                                {OFFICER_DEPARTMENTS.map((dept) => (
                                   <option key={dept.code} value={dept.code}>
-                                    {dept.icon} Transfer to {dept.code} ({dept.category})
+                                    {dept.icon} Transfer to {dept.name} ({dept.code})
                                   </option>
                                 ))}
                               </select>
@@ -679,6 +694,7 @@ export default function AdminPage() {
                             </td>
                             <td className="py-3.5 px-4">
                               <select
+                                aria-label={`Assign department for ${user.name}`}
                                 value={selectedDept}
                                 onChange={(e) =>
                                   setUserDeptSelections((prev) => ({
@@ -688,7 +704,7 @@ export default function AdminPage() {
                                 }
                                 className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
                               >
-                                {MUNICIPAL_DEPARTMENTS.map((dept) => (
+                                {OFFICER_DEPARTMENTS.map((dept) => (
                                   <option key={dept.code} value={dept.code}>
                                     {dept.icon} {dept.name} ({dept.code})
                                   </option>
@@ -977,24 +993,26 @@ export default function AdminPage() {
 
                 {/* Preset Dropdown */}
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  <label htmlFor="officer-department-preset" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     Select Department Preset
                   </label>
                   <select
+                    id="officer-department-preset"
                     value={editFormDeptCode}
                     onChange={(e) => {
                       const selectedCode = e.target.value;
                       setEditFormDeptCode(selectedCode);
-                      const matched = MUNICIPAL_DEPARTMENTS.find((d) => d.code === selectedCode);
+                      if (selectedCode === "CBI") setEditFormJurisdictions("");
+                      const matched = OFFICER_DEPARTMENTS.find((d) => d.code === selectedCode);
                       if (matched) {
                         setEditFormDeptName(matched.name);
                       }
                     }}
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer shadow-xs"
                   >
-                    {MUNICIPAL_DEPARTMENTS.map((dept) => (
+                    {OFFICER_DEPARTMENTS.map((dept) => (
                       <option key={dept.code} value={dept.code}>
-                        {dept.icon} {dept.name} ({dept.code}) - {dept.category}
+                        {dept.icon} {dept.name} ({dept.code}) - {dept.code === "CBI" ? "Corruption investigations" : dept.category}
                       </option>
                     ))}
                   </select>
@@ -1020,8 +1038,8 @@ export default function AdminPage() {
 
                 <div>
                   <label htmlFor="officer-jurisdictions" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Jurisdiction codes (comma separated)</label>
-                  <input id="officer-jurisdictions" value={editFormJurisdictions} onChange={(event) => setEditFormJurisdictions(event.target.value)} placeholder="Codes from the configured department boundaries" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
-                  <p className="text-[11px] text-slate-400 mt-1">Automatic assignment requires at least one configured jurisdiction.</p>
+                  <input id="officer-jurisdictions" disabled={editFormDeptCode === "CBI"} value={editFormJurisdictions} onChange={(event) => setEditFormJurisdictions(event.target.value)} placeholder="Codes from the configured department boundaries" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+                  <p className="text-[11px] text-slate-400 mt-1">{editFormDeptCode === "CBI" ? "Crime Branch Investigation handles corruption cases without geographical jurisdiction codes." : "Automatic assignment requires at least one configured jurisdiction."}</p>
                   <label className="flex items-center gap-2 mt-3 text-xs font-medium text-slate-600 dark:text-slate-300">
                     <input type="checkbox" checked={editFormActive} onChange={(event) => setEditFormActive(event.target.checked)} />
                     Active and available for assignments

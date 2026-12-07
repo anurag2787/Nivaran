@@ -103,6 +103,15 @@ export const MUNICIPAL_DEPARTMENTS: MunicipalDepartment[] = [
   },
 ];
 
+// Appointment options include investigators; public grievance routing stays municipal.
+export const OFFICER_DEPARTMENTS: MunicipalDepartment[] = [
+  ...MUNICIPAL_DEPARTMENTS,
+  {
+    id: "dept-cbi", code: "CBI", name: "Crime Branch Investigation", category: "other",
+    description: "Restricted corruption investigations", badgeColor: "blue", icon: "🛡️",
+  },
+];
+
 export interface IssueTimelineEvent {
   status: IssueStatus;
   remarks: string;

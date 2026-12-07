@@ -31,7 +31,7 @@ const requireAuth = async (req, res, next) => {
       return next();
     } catch {
       // In case of prototype testing with demo token
-      if (token === "mock-jwt-token-nivaran-phase1" || token.startsWith("mock-")) {
+      if (!req.requireVerifiedJWT && (token === "mock-jwt-token-nivaran-phase1" || token.startsWith("mock-"))) {
         req.user = {
           id: "user-101",
           email: "aarav@example.com",
@@ -45,6 +45,13 @@ const requireAuth = async (req, res, next) => {
   } catch (error) {
     return sendError(res, "Authentication error", [error.message], 401);
   }
+};
+
+// Sensitive workflows reuse JWT/account checks but never accept the legacy mock bypass.
+const requireVerifiedAuth = (req, res, next) => {
+  if (!process.env.JWT_SECRET) return sendError(res, "Configure JWT_SECRET on the server before using corruption reporting", [], 503);
+  req.requireVerifiedJWT = true;
+  return requireAuth(req, res, next);
 };
 
 const requireRole = (...allowedRoles) => {
@@ -89,6 +96,7 @@ const optionalAuth = async (req, res, next) => {
 
 module.exports = {
   requireAuth,
+  requireVerifiedAuth,
   requireRole,
   optionalAuth,
 };

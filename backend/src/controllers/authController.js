@@ -4,6 +4,7 @@ const User = require("../models/User");
 const Department = require("../models/Department");
 const mongoose = require("mongoose");
 const { sendSuccess, sendError } = require("../utils/response");
+const { DEPARTMENT_CODE, DEPARTMENT_NAME } = require("../config/corruption");
 
 const JWT_SECRET = process.env.JWT_SECRET || "nivaran_jwt_secret_phase1_key_2026";
 
@@ -309,7 +310,12 @@ const assignOfficerDepartment = async (req, res, next) => {
     if (!user && cleanEmail) user = await User.findOne({ email: cleanEmail });
     if (!user && !cleanEmail) return sendError(res, "User not found", [], 404);
     const code = String(departmentCode ?? user?.departmentCode ?? "PWD").trim().toUpperCase();
-    const department = await Department.findOne({ code, isActive: { $ne: false } });
+    const department = code === DEPARTMENT_CODE
+      ? await Department.findOneAndUpdate({ code }, {
+        $setOnInsert: { name: DEPARTMENT_NAME, categoriesHandled: [], isActive: true },
+      }, { upsert: true, returnDocument: "after", runValidators: true })
+      : await Department.findOne({ code, isActive: { $ne: false } });
+    if (code === DEPARTMENT_CODE && department.isActive === false) return sendError(res, "Crime Branch Investigation department is inactive", [], 400);
     const changedDepartment = user && user.departmentCode !== code;
     const codes = jurisdictionCodes === undefined ? (changedDepartment ? [] : user?.jurisdictionCodes || []) : [...new Set(jurisdictionCodes.map((value) => value.trim()))];
     if (codes.length && (!department || codes.some((value) => !department.jurisdictions.some((jurisdiction) => jurisdiction.code === value)))) {

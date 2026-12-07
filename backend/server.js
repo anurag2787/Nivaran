@@ -43,6 +43,7 @@ app.use(express.urlencoded({ extended: true }));
 
 // Request logger for development
 app.use((req, res, next) => {
+  if (req.path.startsWith("/api/v1/corruption")) return next();
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
   next();
 });

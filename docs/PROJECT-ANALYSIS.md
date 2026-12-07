@@ -27,6 +27,14 @@ Nivaran creates a unified, role-governed digital ecosystem where:
 
 ## 2. System Architecture & Tech Stack
 
+### Hybrid Routing Extension
+
+Authenticated complaint submission saves the issue before invoking `backend/src/services/routing/`. The classification module normalizes text, scores weighted keywords/phrases and conservative spelling variants, and automatically infers the complaint category from the winning department’s primary handled category. New submissions use text evidence; stored legacy category hints remain supported. Policy settings and default dictionaries live in `backend/src/config/routing.js`; configured department dictionaries can override defaults.
+
+The geography module uses MongoDB `$geoIntersects` against department-owned GeoJSON jurisdictions. The officer module counts unresolved persisted assignments and selects active authorized officers within the detected jurisdiction by workload, then least-recently-assigned order. The routing coordinator uses MongoDB transactions and a department revision write to coordinate concurrent serverless invocations and stores explainable decision snapshots in the existing timeline.
+
+Missing evidence, missing/invalid GPS, unavailable/overlapping geography and unavailable officers enter the existing admin ledger for manual review. Current database roles and availability govern assignment/status mutations. Public responses include only routing state; administrators receive scores and audit details and can make explicit overrides. No external AI service, new runtime dependency, worker or duplicate complaint model is introduced. Real boundaries and officer jurisdiction appointments must be configured before automatic assignment can succeed; see [routing setup](../README.md#-automated-routing-setup--workflow).
+
 ```
                                   ┌─────────────────────────────┐
                                   │      Next.js 16 Web App     │
@@ -75,7 +83,7 @@ Nivaran creates a unified, role-governed digital ecosystem where:
 
 ### 3.2 Citizen Workspace (`/citizen`, `/citizen/report`, `/citizen/my-issues`)
 - **Grievance Registration Form** ([IssueReportForm.tsx](file:///Users/tanishmoral/Desktop/Coding%20/Projects/Nivaran/frontend/components/forms/IssueReportForm.tsx)):
-  - Category selector: Roads & Potholes, Water Leakage, Power & Streetlights, Waste & Garbage, School & Facilities, Other.
+  - Automatic categorization from the complaint title and description; citizens do not select a category.
   - Automatic GPS coordinate detection with reverse-geocoded road name, neighbourhood, and district.
   - Photo evidence URL inputs with quick test sample presets.
   - Form validation with structured error feedback.

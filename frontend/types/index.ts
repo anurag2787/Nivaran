@@ -32,6 +32,8 @@ export interface User {
   departmentCode?: string;
   avatarUrl?: string;
   createdAt?: string;
+  isActive?: boolean;
+  jurisdictionCodes?: string[];
 }
 
 export interface MunicipalDepartment {
@@ -110,6 +112,22 @@ export interface IssueTimelineEvent {
     role: UserRole;
   };
   timestamp: string;
+  action?: string;
+  routing?: IssueRouting;
+}
+
+export interface IssueRouting {
+  state: "pending" | "assigned" | "manual_review";
+  method?: "hybrid" | "citizen_override" | "manual_override" | "department_transfer";
+  classificationScore?: number;
+  confidence?: number;
+  margin?: number;
+  matchedKeywords?: Array<{ term: string; text: string; field: string; fuzzy: boolean; score: number }>;
+  scores?: Array<{ code: string; score: number; textScore: number }>;
+  jurisdiction?: { code: string; name: string };
+  assignedAt?: string;
+  explanation?: string;
+  reviewReason?: string;
 }
 
 export interface IssueLocation {
@@ -122,6 +140,24 @@ export interface IssueLocation {
     lng: number;
   };
 }
+
+export interface RoutingDepartment {
+  code: string;
+  name: string;
+  category: IssueCategory;
+}
+
+export interface RoutingPreview {
+  department: RoutingDepartment | null;
+  departments: RoutingDepartment[];
+  requiresReview: boolean;
+  message: string;
+}
+
+export type IssueSubmission = Partial<Issue> & {
+  departmentCode?: string | null;
+  departmentConfirmed?: boolean;
+};
 
 export interface Issue {
   id: string;
@@ -147,6 +183,8 @@ export interface Issue {
     id: string;
     name: string;
   };
+  assignedOfficerId?: string;
+  routing?: IssueRouting;
   images: string[];
   imageDetails?: ImageMetadata[];
   resolutionImages: string[];

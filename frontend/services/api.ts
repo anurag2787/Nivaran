@@ -10,9 +10,9 @@ const getApiBaseUrl = (): string => {
     : "https://nivaran-vugk.vercel.app/api/v1";
 };
 
-const API_BASE_URL = getApiBaseUrl();
+export const API_BASE_URL = getApiBaseUrl();
 
-const getAuthHeaders = (): Record<string, string> => {
+export const getAuthHeaders = (): Record<string, string> => {
   if (typeof window === "undefined") return {};
   const token = localStorage.getItem("nivaran-token");
   return token ? { Authorization: `Bearer ${token}` } : {};

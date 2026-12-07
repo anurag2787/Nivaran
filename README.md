@@ -39,6 +39,15 @@
 - **Explainable Decisions**: Administrators can inspect heuristic scores, matched keywords, assignment reasons and audit history, then override the department or select an eligible officer.
 - **No AI API Costs**: Deterministic local algorithms and existing MongoDB/Mongoose functionality; no new runtime dependencies or external AI calls.
 
+### 6. 🔒 Corruption Reporting (`/corruption`)
+- **Authenticated Citizen Reports**: Submit a title, description, corruption category, accused department/organization, location and optional private evidence. Cases stay separate from the public grievance directory.
+- **Anonymous Reporting (Default)**: No citizen user ID, name, email or other account information is stored against the report. Identity disclosure is unavailable.
+- **Court-Authorized Reporting**: Account identity is encrypted with AES-256-GCM and hidden from normal officer and administrator responses.
+- **Crime Branch Investigation Officers**: Appoint officers to the **Crime Branch Investigation (`CBI`)** designation through the existing admin appointment form. Their existing `/officer` dashboard becomes a restricted investigation workspace.
+- **Investigation & Private Tracking**: Follow `Submitted` → `Under Investigation` → `Evidence Review` → `Closed`, with public investigation remarks. Citizens use a case ID and private tracking token rather than an account-linked ledger.
+- **Simulated Legal Authorization**: Investigators submit a reason and court order document. Administrators approve/reject in the existing admin dashboard; only the approved requesting investigator can access decrypted identity. Requests, decisions and identity access are audited.
+- **Private Evidence & Integrity**: Citizen evidence accepts JPG, PNG and WebP images. Court orders accept documents. Uploads are stored privately in MongoDB, with SHA-256 hashes checked before authorized downloads. No new dependencies or court integration are required.
+
 ---
 
 ## 🛠️ Technology Stack
@@ -144,7 +153,10 @@ NODE_ENV=development
 MONGODB_URL=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/nivaran?retryWrites=true&w=majority
 JWT_SECRET=your_secure_jwt_secret_key_here
 CLIENT_URL=http://localhost:3000
+CORRUPTION_IDENTITY_KEY=<64_hex_characters_generated_from_32_random_bytes>
 ```
+
+Generate the corruption identity key once with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep it in backend environment variables, never in frontend code or version control. Keep the same key to decrypt existing identities. Anonymous submissions do not need this encryption key; court-authorized submissions fail safely if it is absent or invalid. A configured `JWT_SECRET` is required for all authenticated corruption endpoints; legacy unsigned mock tokens are rejected.
 
 #### Frontend Environment (`frontend/.env.local`)
 Create a `.env.local` file in the `frontend/` directory:
@@ -248,6 +260,28 @@ The integration suite creates a unique temporary database on the explicitly conf
 
 ---
 
+## 🔒 Corruption Reporting Setup & Demonstration
+
+1. Start the existing MongoDB, backend and frontend services. Configure `JWT_SECRET` and `CORRUPTION_IDENTITY_KEY` as described above. Reports and disclosure requests require successful database saves; this feature has no offline/mock success fallback.
+2. In `/admin` → **Officer Designation & Organization Allocation**, choose **Crime Branch Investigation (CBI)** in **Assign Department / Organization** and appoint the officer. The same CBI option is available in the officer roster's transfer dropdown, the registered-user promotion dropdown and the Edit Officer department preset. This creates the department record when needed. No geographical jurisdiction codes are required for corruption investigations. CBI is excluded from regular grievance department routing.
+3. Sign in as a citizen and open **Corruption Reporting** in the navbar. Submit in **Anonymous Reporting** mode (default) or select **Court-Authorized Identity Disclosure**. Optional evidence accepts one JPG, PNG or WebP image up to **5 MB**; PDFs and other documents are rejected by the backend. Original filenames are replaced with generic names to avoid retaining names in filenames; embedded file metadata is not stripped.
+4. Save the displayed case ID and private tracking token, or download the receipt. The plaintext token is shown in the submission session only; the database stores its SHA-256 hash. Credentials are not saved in browser storage or associated with the citizen's account. Lost credentials cannot be recovered through the account. Anyone possessing both can view the case title, status and public progress remarks using `/corruption`.
+5. Sign in as the appointed investigator and use `/officer` to inspect reports/evidence, advance the lifecycle and add public remarks. Status steps must proceed in order; remarks can also be added without changing status. Closed reports cannot be updated. Ordinary municipal officers and administrators cannot use the investigation endpoints.
+6. For a court-authorized report, submit a disclosure reason and demonstration court order document (PDF, PNG or JPEG, up to 5 MB). Each officer can submit **one request per case**. Anonymous reports cannot receive disclosure requests.
+7. In `/admin` → **Identity Disclosure Approvals**, review the request and document, then record approval or rejection with remarks. This is explicitly a **simulated legal authorization mechanism**, not a real court process. Administrators do not receive decrypted identity. Decisions are final for that request.
+8. The approved requesting officer can explicitly access the identity in the investigation view. Other officers cannot use that approval. Current role, designation and active status are checked against the existing account on each request. Submission, investigation updates, disclosure requests, decisions and successful identity access appear in the audit trail; citizen submission audit events contain no account identifier.
+
+### Academic Prototype Limitations
+
+- This implementation does **not guarantee complete anonymity** and is not connected to any government agency or court. Free text, evidence content, embedded document metadata, timestamps and infrastructure/network logs can identify a reporter. Avoid personal details in report content and public remarks. Application request logging is disabled for corruption routes; infrastructure logging must be configured separately.
+- Identity encryption protects the account identity field at rest. Reports, evidence and court documents are stored as private MongoDB records, not encrypted by this feature. Database operators and anyone with the server encryption key remain trusted. Deploy with HTTPS and suitable database access controls.
+- Encryption key rotation, legal verification, malware scanning, redaction, account-linked recovery and multi-authority approval are outside this basic demonstration. A lost/replaced encryption key makes previously encrypted identities unreadable.
+- Rate limits are basic per-process, in-memory limits: 5 submissions, 20 tracking attempts, 10 disclosure requests/identity accesses and 120 authenticated corruption API calls per 15 minutes. They reset on restart and are not shared across serverless instances. Only hashed identifiers are kept in the temporary limiter buckets.
+- Evidence hashes detect changes against the stored hash; they do not prove authenticity or prevent a database operator from replacing both file and hash. There is no tamper-proof audit infrastructure.
+- Existing named demo accounts use the project's existing demonstration authentication. Use real registered accounts and an administrator-appointed officer for a meaningful demonstration; never deploy the prototype as a real whistleblower service without a broader security and operational review.
+
+---
+
 ## 🔑 Pre-Configured Demo Accounts
 
 For fast review and testing without manual registration, Nivaran includes pre-seeded demo accounts. You can also click the **"Quick Demo Accounts"** shortcut buttons directly on the `/login` page:
@@ -285,6 +319,21 @@ All backend API routes are prefixed with `/api/v1`:
 - `GET /schemes` -- List welfare schemes with category filtering
 - `GET /schemes/:id` -- Get scheme details and application eligibility
 
+### Private Corruption Reports (`/api/v1/corruption`)
+- `POST /corruption` -- Citizen-only multipart submission (`evidence` is optional); returns case ID and private tracking token once
+- `POST /corruption/track` -- Track using `{ caseId, trackingToken }` in the request body; no token in URLs
+- `GET /corruption?page=1` -- CBI officers only; paginated private investigation queue
+- `GET /corruption/:caseId` -- CBI officers only; report details, disclosure requests and audit events
+- `PATCH /corruption/:caseId` -- CBI officers only; `{ status, remarks }` investigation updates
+- `GET /corruption/:caseId/evidence` -- CBI officers only; private download with SHA-256 integrity verification
+- `POST /corruption/:caseId/disclosures` -- CBI officers only; multipart `reason` and required `courtOrder`
+- `GET /corruption/disclosures?page=1` -- Admin-only paginated simulated authorization queue
+- `PATCH /corruption/disclosures/:requestId` -- Admin-only `{ status: "approved" | "rejected", remarks }` decision
+- `GET /corruption/disclosures/:requestId/court-order` -- Administrator or currently authorized requesting investigator only
+- `POST /corruption/disclosures/:requestId/identity` -- Approved requesting CBI officer only; audited identity access
+
+All corruption responses use `Cache-Control: no-store`. Files are returned through authenticated endpoints rather than public Cloudinary URLs. Tests run with the existing `cd backend && npm test` command; database integration tests require an explicit `MONGODB_TEST_URL` and use a temporary database.
+
 ### Platform Statistics (`/api/v1/stats`)
 - `GET /stats/overview` -- Aggregated counts (Total, Resolved, Pending, Active Citizens)
 
@@ -308,6 +357,7 @@ All backend API routes are prefixed with `/api/v1`:
    - `MONGODB_URL`: Your MongoDB Atlas connection string.
    - `JWT_SECRET`: A secure random string for JWT signing.
    - `CLIENT_URL`: Your deployed frontend URL (e.g. `https://your-frontend.vercel.app`).
+   - `CORRUPTION_IDENTITY_KEY`: A stable private key of 64 hexadecimal characters (32 random bytes), required for encrypted corruption identities.
 5. Click **Deploy**.
 
 ---
@@ -326,6 +376,12 @@ All backend API routes are prefixed with `/api/v1`:
 
 ### 3. MongoDB connection error (`MongooseServerSelectionError`)
 - **Fix**: Verify your MongoDB Atlas Network Access rules. Go to **MongoDB Atlas → Network Access → Add IP Address** and allow access from your current IP (or `0.0.0.0/0` for development).
+
+### 4. `Endpoint POST /api/v1/corruption not found`
+- **Fix**: Restart the backend after adding the corruption routes: run `npm run dev` in `backend/` to reload route changes automatically. Confirm `frontend/.env.local` points to that backend (`NEXT_PUBLIC_API_URL=http://localhost:5000/api/v1` for local development); restart Next.js after changing this value. A deployed backend must also include the new routes.
+
+### 5. Identity encryption is unavailable even though the key is in `.env`
+- **Fix**: `CORRUPTION_IDENTITY_KEY` must be exactly **64 hexadecimal characters**, representing 32 random bytes; a regular password or short secret is invalid. Generate it using the command in the environment setup section. Restart the backend after configuration changes; `npm run dev` watches `backend/.env` as well as the source files. Keep a working encryption key stable so previously encrypted identities remain readable.
 
 ---
 

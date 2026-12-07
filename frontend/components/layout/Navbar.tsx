@@ -41,7 +41,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
             </Link>
 
             {/* Navigation links dynamically based on logged in user role */}
-            <nav className="hidden md:flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300">
+            <nav className="hidden xl:flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300">
               <Link
                 href="/issues"
                 className="px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
@@ -79,6 +79,10 @@ export const Navbar: React.FC<NavbarProps> = () => {
                 </Link>
               )}
 
+              <Link href="/corruption" className="px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+                Corruption Reporting
+              </Link>
+
               <Link
                 href="/schemes"
                 className="px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
@@ -96,7 +100,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
           </div>
 
           {/* Right side controls */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <ThemeToggle />
 
             {currentUser ? (
@@ -119,7 +123,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
                   </span>
                   <span className="hidden sm:inline truncate max-w-[110px]">{currentUser.name}</span>
                   <span
-                    className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md tracking-wider ${
+                    className={`hidden sm:inline text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md tracking-wider ${
                       role === "admin"
                         ? "bg-purple-100 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800"
                         : role === "officer"
@@ -175,7 +179,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
             {/* Mobile toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-slate-600 dark:text-slate-300 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="xl:hidden p-2 text-slate-600 dark:text-slate-300 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               aria-label="Toggle Navigation"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -193,7 +197,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-slate-200 dark:border-slate-800 px-4 py-3 bg-white dark:bg-slate-900 space-y-2 text-xs font-bold tracking-wide">
+        <div className="xl:hidden border-t border-slate-200 dark:border-slate-800 px-4 py-3 bg-white dark:bg-slate-900 space-y-2 text-xs font-bold tracking-wide">
           <Link
             href="/issues"
             onClick={() => setMobileMenuOpen(false)}
@@ -231,6 +235,10 @@ export const Navbar: React.FC<NavbarProps> = () => {
               Administration
             </Link>
           )}
+
+          <Link href="/corruption" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-slate-700 dark:text-slate-200 hover:text-emerald-600">
+            Corruption Reporting
+          </Link>
 
           <Link
             href="/schemes"

@@ -127,6 +127,15 @@ export const IssueCard: React.FC<IssueCardProps> = ({
           {issue.description}
         </p>
 
+        {issue.routing && (
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-3">
+            {issue.assignedDepartment?.name && <span className="block">{issue.assignedDepartment.name}</span>}
+            <span className={issue.routing.state === "assigned" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>
+              {issue.routing.state === "assigned" ? "Assigned to a municipal officer" : "Awaiting administrative review"}
+            </span>
+          </p>
+        )}
+
         {/* Resolution Progress Bar */}
         <div className="mb-4 bg-slate-50 dark:bg-slate-800/80 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800">
           <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">

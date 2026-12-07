@@ -1,4 +1,10 @@
 const Issue = require("../models/Issue");
+const mongoose = require("mongoose");
+const { routeIssue } = require("../services/routing");
+const { classifyComplaint, classificationDetails } = require("../services/routing/classification");
+const { getRoutingCatalog, registerDepartment, publicDepartment } = require("../services/routing/catalog");
+const { validCoordinates } = require("../services/routing/geography");
+const { canManageIssue, presentIssue } = require("../services/routing/permissions");
 const { sendSuccess, sendError } = require("../utils/response");
 
 // Initial mock issues with full Phase 2 details
@@ -155,11 +161,15 @@ const getAllIssues = async (req, res, next) => {
       }
     }
 
-    if (!issues || issues.length === 0) {
-      issues = inMemoryIssues;
+    if (req.query.assignedTo === "me") {
+      if (req.user?.role !== "officer") return sendError(res, "Officer access required", [], 403);
+      issues = issues.filter((issue) => canManageIssue(req.user, issue));
     }
-
-    return sendSuccess(res, "Issues fetched successfully", { issues, count: issues.length });
+    if (req.query.routingState) {
+      if (req.user?.role !== "admin") return sendError(res, "Administrator access required", [], 403);
+      issues = issues.filter((issue) => issue.routing?.state === req.query.routingState);
+    }
+    return sendSuccess(res, "Issues fetched successfully", { issues: issues.map((issue) => presentIssue(issue, req.user)), count: issues.length });
   } catch (error) {
     next(error);
   }
@@ -203,7 +213,7 @@ const getMyIssues = async (req, res, next) => {
       if (myIssues.length === 0) myIssues = inMemoryIssues.slice(0, 2);
     }
 
-    return sendSuccess(res, "My issues fetched successfully", { issues: myIssues, count: myIssues.length });
+    return sendSuccess(res, "My issues fetched successfully", { issues: myIssues.map((issue) => presentIssue(issue, req.user)), count: myIssues.length });
   } catch (error) {
     next(error);
   }
@@ -225,299 +235,160 @@ const getIssueById = async (req, res, next) => {
       return sendError(res, "Issue not found", [], 404);
     }
 
-    return sendSuccess(res, "Issue details fetched successfully", { issue });
+    return sendSuccess(res, "Issue details fetched successfully", { issue: presentIssue(issue, req.user) });
   } catch (error) {
     next(error);
   }
+};
+
+// Database-backed issues are never silently replaced by a temporary memory write.
+const loadIssue = async (id) => mongoose.isValidObjectId(id)
+  ? Issue.findById(id)
+  : inMemoryIssues.find((issue) => issue.id === id || issue._id === id);
+const saveIssue = async (issue) => { if (issue.save) await issue.save(); };
+const actorId = (user) => mongoose.isValidObjectId(user?.id) ? user.id : undefined;
+
+const validReport = ({ title, description, location }) => typeof title === "string" && title.trim() && title.length <= 240 &&
+  typeof description === "string" && description.trim() && description.length <= 10000 &&
+  typeof location?.address === "string" && location.address.trim();
+const reportValidationMessage = "Title (1–240 characters), description (1–10000 characters) and location.address are required";
+
+const previewRouting = async (req, res, next) => {
+  try {
+    if (!validReport(req.body)) return sendError(res, reportValidationMessage, [], 400);
+    const catalog = await getRoutingCatalog();
+    const classification = classifyComplaint({ title: req.body.title, description: req.body.description }, catalog);
+    const detected = !classification.reviewReason && catalog.find((department) => department.code === classification.departmentCode);
+    return sendSuccess(res, "Department checked", {
+      department: detected ? publicDepartment(detected) : null,
+      departments: catalog.map(publicDepartment),
+      requiresReview: Boolean(classification.reviewReason),
+      message: detected ? "Check the suggested department. You can choose a different department before submitting."
+        : "We could not confidently identify a department. Choose one below or request administrative review.",
+    });
+  } catch (error) { next(error); }
 };
 
 const createIssue = async (req, res, next) => {
   try {
-    const {
-      title,
-      description,
-      category,
-      location,
-      images = [],
-      imageDetails = [],
-      reporter,
-      reporterId: bodyReporterId,
-    } = req.body;
-
-    const reporterId =
-      req.user?.id ||
-      req.user?._id ||
-      bodyReporterId ||
-      reporter?.id ||
-      reporter?._id ||
-      "user-101";
-
-    const reporterName =
-      req.user?.name ||
-      reporter?.name ||
-      "Citizen";
-
-    const reporterEmail =
-      req.user?.email ||
-      reporter?.email ||
-      "";
-
-    const reporterPhone =
-      req.user?.phone ||
-      reporter?.phone ||
-      "";
-
-    if (!title || !description || !category || !location || !location.address) {
-      return sendError(res, "Missing required fields: title, description, category, location.address", [], 400);
-    }
-
-    const newIssuePayload = {
-      title,
-      description,
-      category,
-      status: "submitted",
-      location: {
-        address: location.address,
-        area: location.area || "City Center",
-        city: location.city || "Lucknow",
-        pincode: location.pincode || "226001",
-        coordinates: location.coordinates,
-      },
-      reporterId,
-      reporter: {
-        id: reporterId,
-        _id: reporterId,
-        name: reporterName,
-        email: reporterEmail,
-        phone: reporterPhone,
-      },
-      images,
-      imageDetails: Array.isArray(imageDetails) ? imageDetails : [],
-      resolutionImages: [],
-      resolutionImageDetails: [],
-      supportCount: 1,
-      supporters: [reporterId],
-      timeline: [
-        {
-          status: "submitted",
-          remarks: "Grievance registered in Nivaran portal",
-          timestamp: new Date().toISOString(),
-        },
-      ],
+    const { title, description, location, images = [], imageDetails = [] } = req.body;
+    if (!validReport(req.body)) return sendError(res, reportValidationMessage, [], 400);
+    const hasSelection = Object.prototype.hasOwnProperty.call(req.body, "departmentCode");
+    if (hasSelection && req.body.departmentConfirmed !== true) return sendError(res, "Check and confirm the department before submitting", [], 400);
+    if (hasSelection && req.body.departmentCode !== null && typeof req.body.departmentCode !== "string") return sendError(res, "Invalid department code", [], 400);
+    const catalog = await getRoutingCatalog();
+    const classification = classifyComplaint({ title, description }, catalog);
+    const selectedCode = hasSelection ? req.body.departmentCode?.trim().toUpperCase() : (!classification.reviewReason ? classification.departmentCode : null);
+    const selected = selectedCode ? catalog.find((department) => department.code === selectedCode) : null;
+    if (selectedCode && !selected) return sendError(res, "Select an active department from the checked list", [], 400);
+    if (hasSelection && req.body.departmentCode !== null && !selectedCode) return sendError(res, "Select a department or request administrative review", [], 400);
+    const registered = selected ? await registerDepartment(selected) : null;
+    const overridden = Boolean(hasSelection && selected && (classification.reviewReason || selected.code !== classification.departmentCode));
+    const registrationReview = !selected ? (hasSelection ? "citizen_requested_review" : classification.reviewReason) : null;
+    const routing = { ...classificationDetails(classification),
+      state: registrationReview ? "manual_review" : "pending",
+      method: overridden ? "citizen_override" : "hybrid",
+      requestedDepartmentCode: selected?.code,
+      reviewReason: registrationReview || undefined,
+      explanation: overridden ? `${classification.explanation} Citizen selected ${selected.name} before submission.` : classification.explanation,
     };
-
-    let created;
+    const locationError = location.coordinates != null && !validCoordinates(location.coordinates) ? "invalid_coordinates" : undefined;
+    const reporterId = String(req.user.id || req.user._id);
+    const issue = new Issue({
+      title, description, category: selected ? publicDepartment(selected).category : classification.category,
+      assignedDepartment: registered ? { id: String(registered._id), name: registered.name, code: registered.code } : null,
+      assignedDepartmentId: registered?._id || null,
+      location: { address: location.address, area: location.area || "Not provided", city: location.city || "Not provided",
+        pincode: location.pincode || "", coordinates: validCoordinates(location.coordinates) ? location.coordinates : undefined },
+      reporterId,
+      reporter: { id: reporterId, name: req.user.name, email: req.user.email, phone: req.user.phone || "" },
+      images, imageDetails: Array.isArray(imageDetails) ? imageDetails : [],
+      supportCount: 1, supporters: [reporterId],
+      routing: { ...routing, locationError },
+      timeline: [{ status: "submitted", action: routing.method,
+        remarks: registered ? `Grievance registered with ${registered.name}${overridden ? " (citizen selection)" : ""}` : "Grievance registered for administrative review",
+        routing, updatedBy: actorId(req.user) }],
+    });
     try {
-      created = await Issue.create(newIssuePayload);
-      inMemoryIssues.unshift(created.toObject ? created.toObject() : created);
-    } catch (err) {
-      console.warn("Issue.create DB warning, fallback to memory:", err.message);
-      created = {
-        _id: `issue-${Date.now()}`,
-        id: `issue-${Date.now()}`,
-        ...newIssuePayload,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      inMemoryIssues.unshift(created);
+      await issue.validate();
+    } catch (error) {
+      return sendError(res, error.message, [], 400);
     }
-
-    return sendSuccess(res, "Issue reported successfully", { issue: created }, 201);
-  } catch (error) {
-    next(error);
-  }
+    try {
+      await issue.save();
+    } catch (error) {
+      return sendError(res, "Complaint could not be saved. Please retry; your form has not been submitted.", [], 503);
+    }
+    let routed = issue;
+    try {
+      if (issue.routing.state === "pending") routed = await routeIssue(issue._id) || issue;
+    } catch (error) {
+      // The original persisted pending complaint remains visible to administrators.
+      console.warn("Saved complaint is awaiting routing review:", error.message);
+    }
+    return sendSuccess(res, "Issue reported successfully", { issue: presentIssue(routed, req.user) }, 201);
+  } catch (error) { next(error); }
 };
 
 const updateStatus = async (req, res, next) => {
   try {
-    const { id } = req.params;
     const { status, remarks = "", evidenceUrl = "", evidenceDetails = null } = req.body;
-
-    const validStatuses = [
-      "submitted",
-      "assigned",
-      "in_progress",
-      "awaiting_verification",
-      "resolved",
-      "rejected",
-      "reopened",
-    ];
-
-    if (!status || !validStatuses.includes(status)) {
-      return sendError(res, `Invalid status. Must be one of: ${validStatuses.join(", ")}`, [], 400);
+    if (!["submitted", "assigned", "in_progress", "awaiting_verification", "resolved", "rejected", "reopened"].includes(status)) {
+      return sendError(res, "Invalid issue status", [], 400);
     }
-
-    let updatedIssue;
-    try {
-      updatedIssue = await Issue.findById(id);
-      if (updatedIssue) {
-        updatedIssue.status = status;
-        updatedIssue.timeline.push({
-          status,
-          remarks: remarks || `Status updated to ${status}`,
-          timestamp: new Date(),
-        });
-        if (evidenceUrl) {
-          updatedIssue.resolutionImages = updatedIssue.resolutionImages || [];
-          updatedIssue.resolutionImages.push(evidenceUrl);
-          if (evidenceDetails) {
-            updatedIssue.resolutionImageDetails = updatedIssue.resolutionImageDetails || [];
-            updatedIssue.resolutionImageDetails.push(evidenceDetails);
-          }
-        }
-        await updatedIssue.save();
-      }
-    } catch {}
-
-    if (!updatedIssue) {
-      const idx = inMemoryIssues.findIndex((item) => item.id === id || item._id === id);
-      if (idx !== -1) {
-        inMemoryIssues[idx].status = status;
-        inMemoryIssues[idx].timeline.push({
-          status,
-          remarks: remarks || `Status transitioned to ${status}`,
-          timestamp: new Date().toISOString(),
-        });
-        if (evidenceUrl) {
-          inMemoryIssues[idx].resolutionImages = inMemoryIssues[idx].resolutionImages || [];
-          inMemoryIssues[idx].resolutionImages.push(evidenceUrl);
-          if (evidenceDetails) {
-            inMemoryIssues[idx].resolutionImageDetails = inMemoryIssues[idx].resolutionImageDetails || [];
-            inMemoryIssues[idx].resolutionImageDetails.push(evidenceDetails);
-          }
-        }
-        updatedIssue = inMemoryIssues[idx];
-      }
+    const issue = await loadIssue(req.params.id);
+    if (!issue) return sendError(res, "Issue not found", [], 404);
+    const citizenVerification = req.user.role === "citizen" && String(issue.reporterId) === req.user.id &&
+      issue.status === "awaiting_verification" && ["resolved", "reopened"].includes(status);
+    if (!canManageIssue(req.user, issue) && !citizenVerification) return sendError(res, "You cannot update this complaint", [], 403);
+    if (req.user.role !== "admin" && ["submitted", "assigned", "rejected"].includes(status)) return sendError(res, "Administrator access required for this status", [], 403);
+    issue.status = status;
+    issue.timeline.push({ status, remarks: remarks || `Status updated to ${status}`, updatedBy: actorId(req.user), timestamp: new Date() });
+    if (evidenceUrl) {
+      issue.resolutionImages.push(evidenceUrl);
+      if (evidenceDetails) issue.resolutionImageDetails.push(evidenceDetails);
     }
-
-    if (!updatedIssue) {
-      return sendError(res, "Issue not found", [], 404);
-    }
-
-    return sendSuccess(res, "Issue status updated successfully", { issue: updatedIssue });
-  } catch (error) {
-    next(error);
-  }
+    await saveIssue(issue);
+    return sendSuccess(res, "Issue status updated successfully", { issue: presentIssue(issue, req.user) });
+  } catch (error) { next(error); }
 };
 
 const assignDepartment = async (req, res, next) => {
   try {
-    const { id } = req.params;
-    const { departmentName, departmentCode, officerName, remarks } = req.body;
-
-    let updatedIssue;
-    try {
-      updatedIssue = await Issue.findById(id);
-      if (updatedIssue) {
-        updatedIssue.status = "assigned";
-        updatedIssue.assignedDepartment = {
-          id: `dept-${Date.now()}`,
-          name: departmentName || "Public Works Department",
-          code: departmentCode || "PWD",
-        };
-        if (officerName) {
-          updatedIssue.assignedOfficer = {
-            id: `off-${Date.now()}`,
-            name: officerName,
-          };
-        }
-        updatedIssue.timeline.push({
-          status: "assigned",
-          remarks: remarks || `Allotted to ${departmentName || "Department"}`,
-          timestamp: new Date(),
-        });
-        await updatedIssue.save();
-      }
-    } catch {}
-
-    const idx = inMemoryIssues.findIndex((item) => item.id === id || item._id === id);
-    if (idx !== -1) {
-      inMemoryIssues[idx].status = "assigned";
-      inMemoryIssues[idx].assignedDepartment = {
-        id: `dept-${Date.now()}`,
-        name: departmentName || "Public Works Department",
-        code: departmentCode || "PWD",
-      };
-      if (officerName) {
-        inMemoryIssues[idx].assignedOfficer = {
-          id: `off-${Date.now()}`,
-          name: officerName,
-        };
-      }
-      inMemoryIssues[idx].timeline.push({
-        status: "assigned",
-        remarks: remarks || `Allotted to ${departmentName || "Department"}`,
-        timestamp: new Date().toISOString(),
-      });
-      updatedIssue = inMemoryIssues[idx];
+    const { departmentCode, officerId, jurisdictionCode, remarks } = req.body;
+    if (typeof departmentCode !== "string" || !departmentCode.trim() || typeof remarks !== "string" || !remarks.trim()) {
+      return sendError(res, "Department code and assignment remarks are required", [], 400);
     }
-
-    if (!updatedIssue) {
-      return sendError(res, "Issue not found", [], 404);
+    if (officerId && (req.user.role !== "admin" || !mongoose.isValidObjectId(officerId))) {
+      return sendError(res, "Only administrators may select a valid officer ID", [], 400);
     }
-
-    return sendSuccess(res, "Department assigned successfully", { issue: updatedIssue });
-  } catch (error) {
-    next(error);
-  }
+    if (jurisdictionCode !== undefined && (req.user.role !== "admin" || typeof jurisdictionCode !== "string")) {
+      return sendError(res, "Only administrators may specify a verified jurisdiction code", [], 400);
+    }
+    const issue = await loadIssue(req.params.id);
+    if (!issue) return sendError(res, "Issue not found", [], 404);
+    if (!canManageIssue(req.user, issue)) return sendError(res, "You cannot transfer this complaint", [], 403);
+    if (!mongoose.isValidObjectId(req.params.id)) return sendError(res, "Demo complaints cannot be automatically routed. Submit a stored complaint first.", [], 400);
+    const updated = await routeIssue(issue._id, { departmentCode: departmentCode.trim().toUpperCase(), officerId, jurisdictionCode: jurisdictionCode?.trim(),
+      remarks: remarks.trim(), actor: req.user });
+    return sendSuccess(res, "Department assignment updated", { issue: presentIssue(updated, req.user) });
+  } catch (error) { next(error); }
 };
 
 const attachEvidence = async (req, res, next) => {
   try {
-    const { id } = req.params;
-    const { evidenceUrl, remarks = "Official resolution photo evidence attached", evidenceDetails = null } = req.body;
-
-    if (!evidenceUrl) {
-      return sendError(res, "evidenceUrl is required", [], 400);
-    }
-
-    let updatedIssue;
-    try {
-      updatedIssue = await Issue.findById(id);
-      if (updatedIssue) {
-        updatedIssue.resolutionImages = updatedIssue.resolutionImages || [];
-        updatedIssue.resolutionImages.push(evidenceUrl);
-        if (evidenceDetails) {
-          updatedIssue.resolutionImageDetails = updatedIssue.resolutionImageDetails || [];
-          updatedIssue.resolutionImageDetails.push(evidenceDetails);
-        }
-        updatedIssue.status = "awaiting_verification";
-        updatedIssue.timeline.push({
-          status: "awaiting_verification",
-          remarks,
-          timestamp: new Date(),
-        });
-        await updatedIssue.save();
-      }
-    } catch {}
-
-    const idx = inMemoryIssues.findIndex((item) => item.id === id || item._id === id);
-    if (idx !== -1) {
-      inMemoryIssues[idx].resolutionImages = inMemoryIssues[idx].resolutionImages || [];
-      inMemoryIssues[idx].resolutionImages.push(evidenceUrl);
-      if (evidenceDetails) {
-        inMemoryIssues[idx].resolutionImageDetails = inMemoryIssues[idx].resolutionImageDetails || [];
-        inMemoryIssues[idx].resolutionImageDetails.push(evidenceDetails);
-      }
-      inMemoryIssues[idx].status = "awaiting_verification";
-      inMemoryIssues[idx].timeline.push({
-        status: "awaiting_verification",
-        remarks,
-        timestamp: new Date().toISOString(),
-      });
-      if (!updatedIssue) {
-        updatedIssue = inMemoryIssues[idx];
-      }
-    }
-
-    if (!updatedIssue) {
-      return sendError(res, "Issue not found", [], 404);
-    }
-
-    return sendSuccess(res, "Resolution evidence attached", { issue: updatedIssue });
-  } catch (error) {
-    next(error);
-  }
+    const { evidenceUrl, remarks = "Official resolution photo evidence attached", evidenceDetails } = req.body;
+    if (!evidenceUrl) return sendError(res, "evidenceUrl is required", [], 400);
+    const issue = await loadIssue(req.params.id);
+    if (!issue) return sendError(res, "Issue not found", [], 404);
+    if (!canManageIssue(req.user, issue)) return sendError(res, "You cannot update this complaint", [], 403);
+    issue.resolutionImages = [...(issue.resolutionImages || []), evidenceUrl];
+    if (evidenceDetails) issue.resolutionImageDetails = [...(issue.resolutionImageDetails || []), evidenceDetails];
+    issue.status = "awaiting_verification";
+    issue.timeline.push({ status: issue.status, remarks, updatedBy: actorId(req.user), timestamp: new Date() });
+    await saveIssue(issue);
+    return sendSuccess(res, "Resolution evidence attached", { issue: presentIssue(issue, req.user) });
+  } catch (error) { next(error); }
 };
 
 const supportIssue = async (req, res, next) => {
@@ -590,6 +461,7 @@ module.exports = {
   getMyIssues,
   getIssueById,
   createIssue,
+  previewRouting,
   updateStatus,
   assignDepartment,
   attachEvidence,

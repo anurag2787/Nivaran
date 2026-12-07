@@ -1,4 +1,4 @@
-import { ApiResponse, ImageMetadata, Issue, IssueStatus, OverviewStats, Scheme, User } from "../types";
+import { ApiResponse, ImageMetadata, Issue, IssueStatus, IssueSubmission, OverviewStats, RoutingPreview, Scheme, User } from "../types";
 import { mockIssues, mockSchemes, mockStats, mockUser } from "./mockData";
 
 const getApiBaseUrl = (): string => {
@@ -199,7 +199,7 @@ export const api = {
 
   async getOfficers(): Promise<User[]> {
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/officers`, { cache: "no-store" });
+      const res = await fetch(`${API_BASE_URL}/auth/officers`, { headers: getAuthHeaders(), cache: "no-store" });
       const json: ApiResponse<{ officers: User[] }> = await res.json();
       return json.data?.officers || [];
     } catch {
@@ -242,7 +242,7 @@ export const api = {
 
   async getAllUsers(): Promise<User[]> {
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/users`, { cache: "no-store" });
+      const res = await fetch(`${API_BASE_URL}/auth/users`, { headers: getAuthHeaders(), cache: "no-store" });
       const json: ApiResponse<{ users: User[] }> = await res.json();
       return json.data?.users || [];
     } catch {
@@ -298,6 +298,8 @@ export const api = {
     departmentName: string;
     departmentCode: string;
     role?: string;
+    isActive?: boolean;
+    jurisdictionCodes?: string[];
   }): Promise<User> {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/assign-officer`, {
@@ -309,17 +311,6 @@ export const api = {
       if (!res.ok) throw new Error(json.message || "Failed to update officer details");
       return json.data.officer;
     } catch (err) {
-      if (err instanceof TypeError) {
-        return {
-          id: payload.id || `officer-${Date.now()}`,
-          name: payload.name || payload.email.split("@")[0],
-          email: payload.email,
-          phone: payload.phone || "",
-          role: (payload.role as any) || "officer",
-          departmentName: payload.departmentName,
-          departmentCode: payload.departmentCode,
-        };
-      }
       throw err;
     }
   },
@@ -387,19 +378,21 @@ export const api = {
   },
 
   // Issues (Phase 2 Modules B, C, D)
-  async getIssues(filters?: { status?: string; category?: string; search?: string; sortBy?: string }): Promise<Issue[]> {
+  async getIssues(filters?: { status?: string; category?: string; search?: string; sortBy?: string; assignedTo?: string }): Promise<Issue[]> {
     try {
       const params = new URLSearchParams();
       if (filters?.status) params.append("status", filters.status);
       if (filters?.category) params.append("category", filters.category);
       if (filters?.search) params.append("search", filters.search);
       if (filters?.sortBy) params.append("sortBy", filters.sortBy);
+      if (filters?.assignedTo) params.append("assignedTo", filters.assignedTo);
 
-      const res = await fetch(`${API_BASE_URL}/issues?${params.toString()}`, { cache: "no-store" });
+      const res = await fetch(`${API_BASE_URL}/issues?${params.toString()}`, { headers: getAuthHeaders(), cache: "no-store" });
       if (!res.ok) throw new Error("Failed to fetch");
       const json: ApiResponse<{ issues: Issue[] }> = await res.json();
       return json.data.issues || mockIssues;
     } catch {
+      if (filters?.assignedTo) return [];
       return mockIssues.filter((item) => {
         if (filters?.status && item.status !== filters.status) return false;
         if (filters?.category && item.category !== filters.category) return false;
@@ -443,7 +436,7 @@ export const api = {
 
   async getIssueById(id: string): Promise<Issue | null> {
     try {
-      const res = await fetch(`${API_BASE_URL}/issues/${id}`, { cache: "no-store" });
+      const res = await fetch(`${API_BASE_URL}/issues/${id}`, { headers: getAuthHeaders(), cache: "no-store" });
       const json: ApiResponse<{ issue: Issue }> = await res.json();
       return json.data.issue;
     } catch {
@@ -451,59 +444,26 @@ export const api = {
     }
   },
 
-  async createIssue(payload: Partial<Issue>): Promise<Issue> {
-    try {
-      const enhancedPayload = { ...payload };
-      if (!enhancedPayload.reporter && typeof window !== "undefined") {
-        const stored = localStorage.getItem("nivaran-user");
-        if (stored) {
-          try {
-            const u = JSON.parse(stored);
-            enhancedPayload.reporter = {
-              id: u.id || u._id || "user-101",
-              name: u.name || "Aarav Sharma",
-              email: u.email || "citizen@example.com",
-              phone: u.phone || "+91 98765 43210",
-            };
-            enhancedPayload.reporterId = u.id || u._id;
-          } catch {}
-        }
-      }
+  async previewIssueRouting(payload: Pick<Issue, "title" | "description" | "location">): Promise<RoutingPreview> {
+    const res = await fetch(`${API_BASE_URL}/issues/preview-routing`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify(payload),
+    });
+    const json: ApiResponse<RoutingPreview> = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.message || "Could not check the department. Please retry.");
+    return json.data;
+  },
 
-      const res = await fetch(`${API_BASE_URL}/issues`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-        body: JSON.stringify(enhancedPayload),
-      });
-      const json: ApiResponse<{ issue: Issue }> = await res.json();
-      if (json && json.data?.issue) {
-        return json.data.issue;
-      }
-      throw new Error(json?.message || "Failed to create issue");
-    } catch (err) {
-      console.warn("createIssue fallback to local:", err);
-      const synthesized: Issue = {
-        id: `mock-${Date.now()}`,
-        title: payload.title || "Reported Issue",
-        description: payload.description || "",
-        category: payload.category || "other",
-        status: "submitted",
-        location: payload.location || { address: "Local Street", area: "City Ward", city: "Lucknow" },
-        images: payload.images || [],
-        resolutionImages: [],
-        supportCount: 1,
-        timeline: [
-          {
-            status: "submitted",
-            remarks: "Reported via citizen portal",
-            timestamp: new Date().toISOString(),
-          },
-        ],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      return synthesized;
-    }
+  async createIssue(payload: IssueSubmission): Promise<Issue> {
+    const res = await fetch(`${API_BASE_URL}/issues`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify(payload),
+    });
+    const json: ApiResponse<{ issue: Issue }> = await res.json();
+    if (!res.ok || !json.success || !json.data?.issue) throw new Error(json.message || "Complaint could not be saved. Please retry.");
+    return json.data.issue;
   },
 
   async updateStatus(
@@ -521,21 +481,19 @@ export const api = {
       });
       return res.ok;
     } catch {
-      return true;
+      return false;
     }
   },
 
-  async assignDepartment(id: string, data: { departmentName: string; departmentCode?: string; officerName?: string; remarks?: string }): Promise<boolean> {
-    try {
-      const res = await fetch(`${API_BASE_URL}/issues/${id}/assign`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-        body: JSON.stringify(data),
-      });
-      return res.ok;
-    } catch {
-      return true;
-    }
+  async assignDepartment(id: string, data: { departmentName: string; departmentCode?: string; officerId?: string; jurisdictionCode?: string; remarks?: string }): Promise<Issue> {
+    const res = await fetch(`${API_BASE_URL}/issues/${id}/assign`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify(data),
+    });
+    const json: ApiResponse<{ issue: Issue }> = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.message || "Department reassignment failed");
+    return json.data.issue;
   },
 
   async attachEvidence(

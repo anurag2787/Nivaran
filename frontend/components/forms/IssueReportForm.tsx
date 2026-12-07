@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef } from "react";
-import { ImageMetadata, Issue, IssueCategory } from "@/types";
+import { ImageMetadata, Issue, IssueSubmission, RoutingPreview } from "@/types";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { api } from "@/services/api";
@@ -17,7 +17,6 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
 }) => {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState<IssueCategory>("roads");
 
   // Location fields
   const [address, setAddress] = useState("");
@@ -47,15 +46,42 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [lastSubmittedId, setLastSubmittedId] = useState<string | null>(null);
+  const [departmentCheck, setDepartmentCheck] = useState<{ key: string; preview: RoutingPreview } | null>(null);
+  const [selectedDepartmentCode, setSelectedDepartmentCode] = useState("");
+  const [departmentConfirmed, setDepartmentConfirmed] = useState(false);
+  const [isCheckingDepartment, setIsCheckingDepartment] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const formKey = JSON.stringify([title.trim(), description.trim(), address.trim(), area.trim(), city.trim(), pincode.trim(), coordinates, imageInputMode, imageUrl.trim(), uploadedImageUrl]);
+  const currentDepartmentCheck = departmentCheck?.key === formKey ? departmentCheck.preview : null;
 
-  const categories: Array<{ id: IssueCategory; label: string; icon: string }> = [
-    { id: "roads", label: "Roads & Potholes", icon: "🛣️" },
-    { id: "water", label: "Water Leakage", icon: "🚰" },
-    { id: "electricity", label: "Power & Streetlights", icon: "⚡" },
-    { id: "sanitation", label: "Waste & Garbage", icon: "🧹" },
-    { id: "education", label: "School & Facility", icon: "🏫" },
-    { id: "other", label: "Other Amenities", icon: "🏛️" },
-  ];
+  const validateDetails = () => {
+    if (imageInputMode === "upload" && selectedFile && (isUploading || !uploadedImageUrl)) {
+      return isUploading ? "Please wait for your photo to finish uploading." : "Retry the photo upload or remove the photo before continuing.";
+    }
+    if (!title.trim() || !description.trim() || !address.trim()) return "Please fill in title, description, and street address.";
+    if (title.length > 240 || description.length > 10000) return "Use at most 240 characters for the title and 10000 for the description.";
+    return "";
+  };
+
+  const handleCheckDepartment = async () => {
+    const validation = validateDetails();
+    if (validation) { setError(validation); return; }
+    if (!formRef.current?.reportValidity()) return;
+    setError("");
+    setDepartmentConfirmed(false);
+    setDepartmentCheck(null);
+    setIsCheckingDepartment(true);
+    try {
+      const preview = await api.previewIssueRouting({
+        title: title.trim(), description: description.trim(),
+        location: { address: address.trim(), area: area.trim(), city: city.trim(), pincode: pincode.trim(), ...(coordinates ? { coordinates } : {}) },
+      });
+      setDepartmentCheck({ key: formKey, preview });
+      setSelectedDepartmentCode(preview.department?.code || "");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not check the department. Please retry.");
+    } finally { setIsCheckingDepartment(false); }
+  };
 
   const handleDetectLocation = () => {
     if (typeof window === "undefined" || !navigator.geolocation) {
@@ -220,19 +246,14 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (imageInputMode === "upload" && selectedFile && (isUploading || !uploadedImageUrl)) {
-      setError(isUploading ? "Please wait for your photo to finish uploading." : "Your photo has not uploaded. Please retry the upload or remove it before submitting.");
-      return;
-    }
-    if (!title.trim() || !description.trim() || !address.trim()) {
-      setError("Please fill in title, description, and street address.");
-      return;
-    }
+    const validation = validateDetails();
+    if (validation) { setError(validation); return; }
+    if (!currentDepartmentCheck || !departmentConfirmed) { setError("Check and confirm the department before submitting your complaint."); return; }
     setError("");
     setIsSubmitting(true);
 
     try {
-      let reporterInfo: any = undefined;
+      let reporterInfo: Issue["reporter"] = undefined;
       if (typeof window !== "undefined") {
         const stored = localStorage.getItem("nivaran-user");
         if (stored) {
@@ -262,10 +283,11 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
         }
       }
 
-      const payload: Partial<Issue> = {
+      const payload: IssueSubmission = {
         title: title.trim(),
         description: description.trim(),
-        category,
+        departmentCode: selectedDepartmentCode || null,
+        departmentConfirmed: true,
         location: {
           address: address.trim(),
           area: area.trim() || "Local Ward",
@@ -292,6 +314,9 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
       handleRemoveImage();
       setCoordinates(null);
       setLocationStatus("idle");
+      setDepartmentCheck(null);
+      setDepartmentConfirmed(false);
+      setSelectedDepartmentCode("");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to report issue";
       setError(message);
@@ -348,42 +373,23 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
       {error && (
         <div className="p-3 text-xs bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 rounded-xl font-medium">
           {error}
         </div>
       )}
 
-      {/* Category Selection Grid with icons */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">
-          Select Problem Category
-        </label>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {categories.map((cat) => (
-            <button
-              type="button"
-              key={cat.id}
-              onClick={() => setCategory(cat.id)}
-              className={`p-2.5 rounded-xl border text-left flex items-center gap-2 transition-all cursor-pointer ${
-                category === cat.id
-                  ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 dark:border-emerald-500 text-emerald-900 dark:text-emerald-200 font-bold shadow-2xs scale-102"
-                  : "bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300"
-              }`}
-            >
-              <span className="text-lg">{cat.icon}</span>
-              <span className="text-xs leading-tight">{cat.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <p className="text-xs text-slate-600 dark:text-slate-300">
+        Fill in your complaint, then check and confirm the department before submitting.
+      </p>
 
       <Input
         label="Complaint Title"
         placeholder="e.g. Major water pipeline bursting near Sector B market"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
+        maxLength={240}
         required
       />
 
@@ -392,7 +398,7 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
         {/* Street Address Input with single elegant header action */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+            <label htmlFor="complaint-street-address" className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
               Street Address & Landmark *
             </label>
             <button
@@ -434,6 +440,7 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
 
           <div className="relative">
             <input
+              id="complaint-street-address"
               type="text"
               placeholder="e.g. Near Metro Pillar 42, MG Marg"
               value={address}
@@ -494,16 +501,18 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
       </div>
 
       <div>
-        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+        <label htmlFor="complaint-description" className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
           Detailed Description of the Issue
         </label>
         <textarea
+          id="complaint-description"
           rows={3}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Provide details about severity, road hazards, duration of issue, etc..."
           className="w-full px-4 py-2.5 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all font-medium"
           required
+          maxLength={10000}
         />
       </div>
 
@@ -688,13 +697,39 @@ export const IssueReportForm: React.FC<IssueReportFormProps> = ({
         )}
       </div>
 
+      <section aria-labelledby="department-check-heading" className="space-y-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
+        <h3 id="department-check-heading" className="text-sm font-bold text-slate-900 dark:text-white">Check department before submitting</h3>
+        <Button type="button" variant="outline" onClick={handleCheckDepartment} isLoading={isCheckingDepartment} disabled={isSubmitting || isUploading}>
+          {currentDepartmentCheck ? "Check department again" : "Check department"}
+        </Button>
+        {departmentCheck && !currentDepartmentCheck && <p role="status" className="text-xs text-amber-700 dark:text-amber-400">Your details changed. Check the department again before submitting.</p>}
+        {currentDepartmentCheck && <div className="space-y-3" aria-live="polite">
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+            {currentDepartmentCheck.department ? `Suggested department: ${currentDepartmentCheck.department.name}` : "Department needs your selection"}
+          </p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">{currentDepartmentCheck.message}</p>
+          <label htmlFor="complaint-department" className="block text-xs font-bold text-slate-700 dark:text-slate-300">Department to register with</label>
+          <select id="complaint-department" value={selectedDepartmentCode} onChange={(event) => { setSelectedDepartmentCode(event.target.value); setDepartmentConfirmed(false); }} disabled={isSubmitting} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white">
+            <option value="">Administrative review — let the municipality decide</option>
+            {currentDepartmentCheck.departments.map((department) => <option key={department.code} value={department.code}>{department.name}</option>)}
+          </select>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            {selectedDepartmentCode ? `Your complaint will be registered with ${currentDepartmentCheck.departments.find((department) => department.code === selectedDepartmentCode)?.name}. Officer allocation may require administrative review.` : "Your complaint will be sent for administrative review to identify the responsible department."}
+          </p>
+          <label className="flex items-start gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <input type="checkbox" checked={departmentConfirmed} onChange={(event) => setDepartmentConfirmed(event.target.checked)} disabled={isSubmitting} className="mt-0.5" />
+            I confirm this department choice for my complaint.
+          </label>
+        </div>}
+      </section>
+
       <div className="pt-2 flex items-center justify-end gap-3">
         {onCancel && (
           <Button type="button" variant="outline" size="sm" onClick={onCancel}>
             Cancel
           </Button>
         )}
-        <Button type="submit" variant="primary" size="md" isLoading={isSubmitting} disabled={imageInputMode === "upload" && isUploading}>
+        <Button type="submit" variant="primary" size="md" isLoading={isSubmitting} disabled={!currentDepartmentCheck || !departmentConfirmed || isCheckingDepartment || (imageInputMode === "upload" && isUploading)}>
           Submit Grievance →
         </Button>
       </div>

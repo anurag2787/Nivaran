@@ -24,6 +24,8 @@ export default function AdminPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [issues, setIssues] = useState<Issue[]>(mockIssues);
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
+  const [routingFilter, setRoutingFilter] = useState("all");
+  const [routingError, setRoutingError] = useState<string | null>(null);
 
   // Active Admin View Tab: "officers" | "grievances" | "performance"
   const [activeAdminTab, setActiveAdminTab] = useState<"officers" | "grievances" | "performance">("officers");
@@ -48,6 +50,8 @@ export default function AdminPage() {
   const [editFormRole, setEditFormRole] = useState<"officer" | "admin" | "citizen">("officer");
   const [editFormDeptCode, setEditFormDeptCode] = useState("PWD");
   const [editFormDeptName, setEditFormDeptName] = useState("");
+  const [editFormJurisdictions, setEditFormJurisdictions] = useState("");
+  const [editFormActive, setEditFormActive] = useState(true);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // Quick user promotion selection state: map of userId -> selectedDeptCode
@@ -67,7 +71,7 @@ export default function AdminPage() {
     api
       .getIssues()
       .then((data) => {
-        if (data && data.length > 0) setIssues(data);
+        if (data) setIssues(data);
       })
       .catch(() => { });
 
@@ -85,10 +89,14 @@ export default function AdminPage() {
     } catch { }
   };
 
-  const handleStatusChange = (status: IssueStatus, remarks: string, evidenceUrl?: string) => {
+  const handleStatusChange = async (status: IssueStatus, remarks: string, evidenceUrl?: string) => {
     if (selectedIssue) {
       const targetId = selectedIssue.id || selectedIssue._id || "";
-      api.updateStatus(targetId, status, remarks, evidenceUrl).catch(() => { });
+      if (!await api.updateStatus(targetId, status, remarks, evidenceUrl)) {
+        setRoutingError("Status update failed. Please retry.");
+        return;
+      }
+      setRoutingError(null);
 
       const updated = {
         ...selectedIssue,
@@ -113,43 +121,18 @@ export default function AdminPage() {
 
   const handleReassignDepartment = async (
     issueId: string,
-    target: { name: string; code: string; remarks: string }
+    target: { name: string; code: string; remarks: string; officerId?: string; jurisdictionCode?: string }
   ) => {
-    try {
-      await api.assignDepartment(issueId, {
-        departmentName: target.name,
-        departmentCode: target.code,
-        officerName: currentUser?.name || "City Administrator",
-        remarks: target.remarks,
-      });
-    } catch { }
-
-    const updatedList = issues.map((i) => {
-      if (i.id === issueId || i._id === issueId) {
-        return {
-          ...i,
-          status: "assigned" as IssueStatus,
-          assignedDepartment: {
-            id: `dept-${target.code.toLowerCase()}`,
-            name: target.name,
-            code: target.code,
-          },
-          timeline: [
-            ...(i.timeline || []),
-            {
-              status: "assigned" as IssueStatus,
-              remarks: `Reassigned to ${target.name} (${target.code}) by Admin: ${target.remarks}`,
-              timestamp: new Date().toISOString(),
-            },
-          ],
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      return i;
+    const updated = await api.assignDepartment(issueId, {
+      departmentName: target.name,
+      departmentCode: target.code,
+      officerId: target.officerId,
+      jurisdictionCode: target.jurisdictionCode,
+      remarks: target.remarks,
     });
-
-    setIssues(updatedList);
-    setSelectedIssue(null);
+    setIssues((previous) => previous.map((issue) => (issue.id === issueId || issue._id === issueId) ? updated : issue));
+    setSelectedIssue(updated);
+    setRoutingError(null);
   };
 
   // Form submit: Appoint / Assign Officer by Email
@@ -235,6 +218,8 @@ export default function AdminPage() {
   const openEditModal = (officer: User) => {
     setEditingOfficer(officer);
     setEditFormName(officer.name || "");
+    setEditFormJurisdictions((officer.jurisdictionCodes || []).join(", "));
+    setEditFormActive(officer.isActive !== false);
     setEditFormEmail(officer.email || "");
     setEditFormPhone(officer.phone || "");
     setEditFormRole((officer.role as any) || "officer");
@@ -267,6 +252,8 @@ export default function AdminPage() {
         departmentName: finalDeptName,
         departmentCode: finalDeptCode,
         role: editFormRole,
+        isActive: editFormActive,
+        jurisdictionCodes: editFormJurisdictions.split(",").map((code) => code.trim()).filter(Boolean),
       });
 
       setOfficerSuccessMsg(
@@ -757,6 +744,15 @@ export default function AdminPage() {
                   {issues.length} Records
                 </span>
               </div>
+              <label className="block mt-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Routing queue
+                <select value={routingFilter} onChange={(event) => setRoutingFilter(event.target.value)} className="ml-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2">
+                  <option value="all">All complaints</option>
+                  <option value="review">Awaiting review ({issues.filter((issue) => issue.routing && issue.routing.state !== "assigned").length})</option>
+                  <option value="assigned">Routed assignments</option>
+                </select>
+              </label>
+              {routingError && <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">{routingError}</p>}
             </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
@@ -774,7 +770,9 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {issues.map((issue) => (
+                    {issues.filter((issue) => routingFilter === "all" || (routingFilter === "review"
+                      ? issue.routing?.state === "manual_review" || issue.routing?.state === "pending"
+                      : issue.routing?.state === "assigned")).map((issue) => (
                       <tr
                         key={issue.id || issue._id}
                         onClick={() => setSelectedIssue(issue)}
@@ -791,6 +789,9 @@ export default function AdminPage() {
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-slate-700 dark:text-slate-300">
                           {issue.assignedDepartment?.code || "Pending"}
+                          {issue.routing && <span className="block mt-1 text-[10px] text-amber-700 dark:text-amber-400">
+                            {issue.routing.state === "assigned" ? (issue.routing.method === "hybrid" ? "Automatically routed" : "Manual assignment") : "Awaiting administrative review"}
+                          </span>}
                         </td>
                         <td className="py-3.5 px-4">
                           <StatusBadge status={issue.status} />
@@ -1015,6 +1016,16 @@ export default function AdminPage() {
                   <p className="text-[11px] text-slate-400 mt-1">
                     You can fine-tune the exact organization title (e.g. add zone, branch, or agency name).
                   </p>
+                </div>
+
+                <div>
+                  <label htmlFor="officer-jurisdictions" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Jurisdiction codes (comma separated)</label>
+                  <input id="officer-jurisdictions" value={editFormJurisdictions} onChange={(event) => setEditFormJurisdictions(event.target.value)} placeholder="Codes from the configured department boundaries" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+                  <p className="text-[11px] text-slate-400 mt-1">Automatic assignment requires at least one configured jurisdiction.</p>
+                  <label className="flex items-center gap-2 mt-3 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    <input type="checkbox" checked={editFormActive} onChange={(event) => setEditFormActive(event.target.checked)} />
+                    Active and available for assignments
+                  </label>
                 </div>
 
                 {/* Department Code & System Role */}

@@ -9,14 +9,14 @@ const {
   assignOfficerDepartment,
   getAllUsers,
 } = require("../controllers/authController");
-const { requireAuth } = require("../middleware/authMiddleware");
+const { requireAuth, requireRole } = require("../middleware/authMiddleware");
 
 router.post("/register", register);
 router.post("/login", login);
 router.get("/me", requireAuth, getMe);
 router.patch("/profile", requireAuth, updateProfile);
-router.get("/officers", getOfficers);
-router.get("/users", getAllUsers);
-router.post("/assign-officer", assignOfficerDepartment);
+router.get("/officers", requireAuth, requireRole("admin"), getOfficers);
+router.get("/users", requireAuth, requireRole("admin"), getAllUsers);
+router.post("/assign-officer", requireAuth, requireRole("admin"), assignOfficerDepartment);
 
 module.exports = router;

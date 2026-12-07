@@ -117,3 +117,24 @@ This document specifies the MongoDB collections and Mongoose document models for
   updatedAt: Date
 }
 ```
+
+---
+
+## 5. Hybrid Routing Schema Extensions
+
+These extend the existing collections. Older complaints do not acquire routing metadata or automatic assignments during migration.
+
+| Collection | Added fields | Purpose |
+|---|---|---|
+| `departments` | `isActive` (default `true`), `routingKeywords: [{term, weight}]`, `jurisdictions: [{code, name, boundary}]`, `routingRevision` | Active candidates, optional dictionary overrides, authoritative coverage and transactional coordination |
+| `users` | `isActive` (default `true`), `jurisdictionCodes: string[]`, `lastAssignedAt: Date` | Officer availability, explicitly appointed coverage and assignment tie-breaking |
+| `issues` | Optional `routing` subdocument | Routing state/method (including `citizen_override`), confirmed `requestedDepartmentCode`, original `detectedDepartmentCode`, weighted score, confidence heuristic, margin, keyword matches, competing scores, detected jurisdiction, assignment timestamp, explanation and review reason |
+| `issues.timeline` | Optional `action`, `routing` snapshot | Automatic assignments, manual overrides and transfers retain their original decision, department and officer even after later changes |
+
+`boundary` is GeoJSON `Polygon` or `MultiPolygon` in `[longitude, latitude]` order. Mongoose validates closed coordinate rings, valid coordinate ranges and unique jurisdiction codes within a department. MongoDB's `2dsphere` index validates indexed geometry. The responsible department is classified first; `$geoIntersects` then identifies a single jurisdiction within its coverage. Multiple matches require review. No ward geometry is generated from address strings.
+
+The existing `assignedDepartment`, `assignedDepartmentId`, `assignedOfficer`, and `assignedOfficerId` fields are populated with actual database identities. Unresolved workload counts include legacy embedded officer IDs and exclude `resolved`/`rejected` issues. Optional legacy department IDs are accepted, but conflicting department IDs are excluded from officer eligibility.
+
+Indexes: `departments.jurisdictions.boundary` (`2dsphere`), compound user eligibility fields (`role`, `departmentCode`, `jurisdictionCodes`, `isActive`), issue officer/status, and routing-state/creation-time. Deploy indexes before enabling traffic on an existing production database; no existing complaint records need rewriting.
+
+Assignment transactions increment the destination department's `routingRevision` before selecting an officer. Concurrent routes retry on write conflicts with a fresh workload snapshot; selected-officer availability updates and issue/audit writes commit together. Requires a replica set/Atlas. The initial complaint saves its detected/confirmed category and department separately so a routing transaction failure can be recorded as `manual_review` without discarding the submission. If a follow-up database write also fails, the persisted `pending` record remains in the admin review queue.

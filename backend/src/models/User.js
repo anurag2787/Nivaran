@@ -45,11 +45,16 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    isActive: { type: Boolean, default: true },
+    jurisdictionCodes: [{ type: String, trim: true }],
+    lastAssignedAt: { type: Date, default: null },
   },
   {
     timestamps: true,
   }
 );
+
+userSchema.index({ role: 1, departmentCode: 1, jurisdictionCodes: 1, isActive: 1 });
 
 userSchema.methods.comparePassword = async function (candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);

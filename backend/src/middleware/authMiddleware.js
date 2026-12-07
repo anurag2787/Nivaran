@@ -1,6 +1,18 @@
 const jwt = require("jsonwebtoken");
 const { sendError } = require("../utils/response");
 const User = require("../models/User");
+const mongoose = require("mongoose");
+
+// Routing permissions must reflect current appointments, not a stale JWT role.
+const currentIdentity = async (decoded) => {
+  if (!mongoose.isValidObjectId(decoded.id)) {
+    const user = require("../controllers/authController").getFallbackUser(decoded.id);
+    return user && user.email === decoded.email && user.isActive !== false ? { ...user, id: user.id || user._id } : null;
+  }
+  const user = await User.findById(decoded.id).select("-password");
+  if (!user || user.isActive === false) return null;
+  return { ...user.toObject(), id: String(user._id) };
+};
 
 const requireAuth = async (req, res, next) => {
   try {
@@ -14,7 +26,8 @@ const requireAuth = async (req, res, next) => {
 
     try {
       const decoded = jwt.verify(token, secret);
-      req.user = decoded;
+      req.user = await currentIdentity(decoded);
+      if (!req.user) return sendError(res, "Account is inactive or unavailable", [], 403);
       return next();
     } catch {
       // In case of prototype testing with demo token
@@ -48,7 +61,7 @@ const requireRole = (...allowedRoles) => {
   };
 };
 
-const optionalAuth = (req, res, next) => {
+const optionalAuth = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
@@ -56,7 +69,7 @@ const optionalAuth = (req, res, next) => {
       const secret = process.env.JWT_SECRET || "nivaran_jwt_secret_phase1_key_2026";
       try {
         const decoded = jwt.verify(token, secret);
-        req.user = decoded;
+        req.user = await currentIdentity(decoded);
       } catch {
         if (token === "mock-jwt-token-nivaran-phase1" || token.startsWith("mock-")) {
           req.user = {

@@ -1,6 +1,8 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const Department = require("../models/Department");
+const mongoose = require("mongoose");
 const { sendSuccess, sendError } = require("../utils/response");
 
 const JWT_SECRET = process.env.JWT_SECRET || "nivaran_jwt_secret_phase1_key_2026";
@@ -176,42 +178,15 @@ const login = async (req, res, next) => {
       // DB offline / fallback
     }
 
-    // Demo credentials safeguard: always accept "password123" for demo accounts
-    const isDemoEmail =
-      cleanEmail === "citizen@example.com" ||
-      cleanEmail === "officer@example.com" ||
-      cleanEmail === "admin@example.com" ||
-      cleanEmail.includes("citizen") ||
-      cleanEmail.includes("officer") ||
-      cleanEmail.includes("admin");
-
-    if (!passwordMatches && isDemoEmail && (password === "password123" || password === "demo123" || password === "officer123")) {
-      passwordMatches = true;
-    }
-
     if (!user) {
       user = inMemoryUsers.find((u) => u.email.toLowerCase() === cleanEmail);
       if (user) {
         if (user.passwordHash) {
           passwordMatches = await bcrypt.compare(password, user.passwordHash);
         } else {
-          passwordMatches = true; // demo shortcut
+          passwordMatches = ["password123", "demo123", "officer123"].includes(password); // Existing named demo accounts only
         }
       }
-    }
-
-    // Demo shortcut for quick testing: allow demo accounts with demo password
-    if (!user && isDemoEmail) {
-      const demoRole = cleanEmail.includes("officer") ? "officer" : cleanEmail.includes("admin") ? "admin" : "citizen";
-      user = {
-        id: `demo-${demoRole}`,
-        _id: `demo-${demoRole}`,
-        name: demoRole === "citizen" ? "Aarav Sharma" : demoRole === "officer" ? "Er. Rajesh Verma" : "Municipal Admin",
-        email: cleanEmail,
-        role: demoRole,
-        phone: "+91 98765 00000",
-      };
-      passwordMatches = true;
     }
 
     if (!user || !passwordMatches) {
@@ -255,7 +230,7 @@ const getMe = async (req, res, next) => {
       user = inMemoryUsers.find((u) => u.id === userId || u._id === userId) || req.user;
     }
 
-    return sendSuccess(res, "User profile fetched", { user });
+    return sendSuccess(res, "User profile fetched", { user: publicUser(user) });
   } catch (error) {
     next(error);
   }
@@ -264,7 +239,7 @@ const getMe = async (req, res, next) => {
 const updateProfile = async (req, res, next) => {
   try {
     const userId = req.user?.id;
-    const { name, phone, avatarUrl, departmentName, departmentCode } = req.body;
+    const { name, phone, avatarUrl } = req.body;
 
     let updated;
     try {
@@ -275,8 +250,6 @@ const updateProfile = async (req, res, next) => {
             ...(name && { name }),
             ...(phone && { phone }),
             ...(avatarUrl && { avatarUrl }),
-            ...(departmentName && { departmentName }),
-            ...(departmentCode && { departmentCode }),
           },
           { new: true }
         ).select("-password");
@@ -289,8 +262,6 @@ const updateProfile = async (req, res, next) => {
         if (name) found.name = name;
         if (phone) found.phone = phone;
         if (avatarUrl) found.avatarUrl = avatarUrl;
-        if (departmentName) found.departmentName = departmentName;
-        if (departmentCode) found.departmentCode = departmentCode;
         updated = found;
       }
     }
@@ -299,6 +270,11 @@ const updateProfile = async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+};
+
+const publicUser = (user) => {
+  const { password, passwordHash, ...result } = user.toObject ? user.toObject() : user;
+  return { ...result, id: String(result._id || result.id) };
 };
 
 const getOfficers = async (req, res, next) => {
@@ -312,7 +288,7 @@ const getOfficers = async (req, res, next) => {
       officers = inMemoryUsers.filter((u) => u.role === "officer");
     }
 
-    return sendSuccess(res, "Officers list fetched", { officers });
+    return sendSuccess(res, "Officers list fetched", { officers: officers.map(publicUser) });
   } catch (error) {
     next(error);
   }
@@ -320,89 +296,41 @@ const getOfficers = async (req, res, next) => {
 
 const assignOfficerDepartment = async (req, res, next) => {
   try {
-    const { id, email, name, phone, departmentName, departmentCode, role = "officer" } = req.body;
-    if (!email && !id) {
-      return sendError(res, "Email or ID is required to appoint or edit an officer", [], 400);
+    const { id, email, name, phone, departmentName, departmentCode, role = "officer", isActive, jurisdictionCodes } = req.body;
+    if ((!email && !id) || !["citizen", "officer", "admin"].includes(role)) {
+      return sendError(res, "Valid email or ID and role are required", [], 400);
     }
-
-    const cleanEmail = email ? email.toLowerCase().trim() : "";
-    let user;
-
-    try {
-      if (id) {
-        user = await User.findById(id);
-      }
-      if (!user && cleanEmail) {
-        user = await User.findOne({ email: cleanEmail });
-      }
-
-      if (user) {
-        user.role = role || "officer";
-        if (cleanEmail && user.email.toLowerCase() !== cleanEmail) user.email = cleanEmail;
-        if (name !== undefined) user.name = name;
-        if (phone !== undefined) user.phone = phone;
-        if (departmentName !== undefined) user.departmentName = departmentName;
-        if (departmentCode !== undefined) user.departmentCode = departmentCode;
-        await user.save();
-      } else if (cleanEmail) {
-        const hashedPassword = await bcrypt.hash("officer123", 10);
-        user = await User.create({
-          name: name || cleanEmail.split("@")[0],
-          email: cleanEmail,
-          password: hashedPassword,
-          phone: phone || "",
-          role: role || "officer",
-          departmentName: departmentName || "Public Works Department (PWD)",
-          departmentCode: departmentCode || "PWD",
-        });
-      }
-    } catch {
-      // In-memory fallback
+    if (isActive !== undefined && typeof isActive !== "boolean") return sendError(res, "isActive must be a boolean", [], 400);
+    if (jurisdictionCodes !== undefined && (!Array.isArray(jurisdictionCodes) || jurisdictionCodes.some((code) => typeof code !== "string" || !code.trim()))) {
+      return sendError(res, "jurisdictionCodes must be an array of non-empty codes", [], 400);
     }
-
-    let inMem = inMemoryUsers.find(
-      (u) =>
-        (id && (u.id === id || u._id === id)) ||
-        (cleanEmail && u.email.toLowerCase() === cleanEmail)
-    );
-    if (inMem) {
-      inMem.role = role || "officer";
-      if (cleanEmail) inMem.email = cleanEmail;
-      if (name !== undefined) inMem.name = name;
-      if (phone !== undefined) inMem.phone = phone;
-      if (departmentName !== undefined) inMem.departmentName = departmentName;
-      if (departmentCode !== undefined) inMem.departmentCode = departmentCode;
-      user = inMem;
-    } else if (cleanEmail) {
-      user = {
-        id: `user-${Date.now()}`,
-        _id: `user-${Date.now()}`,
-        name: name || cleanEmail.split("@")[0],
-        email: cleanEmail,
-        role: role || "officer",
-        departmentName: departmentName || "Public Works Department (PWD)",
-        departmentCode: departmentCode || "PWD",
-        phone: phone || "+91 98000 00000",
-      };
-      inMemoryUsers.push(user);
+    const cleanEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
+    let user = id && mongoose.isValidObjectId(id) ? await User.findById(id) : null;
+    if (!user && cleanEmail) user = await User.findOne({ email: cleanEmail });
+    if (!user && !cleanEmail) return sendError(res, "User not found", [], 404);
+    const code = String(departmentCode ?? user?.departmentCode ?? "PWD").trim().toUpperCase();
+    const department = await Department.findOne({ code, isActive: { $ne: false } });
+    const changedDepartment = user && user.departmentCode !== code;
+    const codes = jurisdictionCodes === undefined ? (changedDepartment ? [] : user?.jurisdictionCodes || []) : [...new Set(jurisdictionCodes.map((value) => value.trim()))];
+    if (codes.length && (!department || codes.some((value) => !department.jurisdictions.some((jurisdiction) => jurisdiction.code === value)))) {
+      return sendError(res, "Jurisdiction codes must belong to the configured department", [], 400);
     }
-
-    const sanitized = {
-      id: user._id || user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      phone: user.phone || "",
-      departmentName: user.departmentName,
-      departmentCode: user.departmentCode,
-    };
-
-    return sendSuccess(
-      res,
-      `Officer ${user.name} (${user.email}) details updated successfully`,
-      { officer: sanitized }
-    );
+    if (!user) {
+      user = new User({ email: cleanEmail, name: name || cleanEmail.split("@")[0], password: await bcrypt.hash("officer123", 10) });
+    }
+    user.role = role;
+    if (cleanEmail) user.email = cleanEmail;
+    if (name !== undefined) user.name = name;
+    if (phone !== undefined) user.phone = phone;
+    user.departmentCode = code;
+    user.departmentName = departmentName ?? department?.name ?? user.departmentName;
+    user.departmentId = department?._id || null;
+    user.jurisdictionCodes = codes;
+    if (isActive !== undefined) user.isActive = isActive;
+    await user.save();
+    return sendSuccess(res, `Officer ${user.name} details updated successfully`, { officer: publicUser(user) });
   } catch (error) {
+    if (error.name === "ValidationError" || error.code === 11000) return sendError(res, "Invalid or duplicate officer details", [], 400);
     next(error);
   }
 };
@@ -418,7 +346,7 @@ const getAllUsers = async (req, res, next) => {
       users = inMemoryUsers;
     }
 
-    return sendSuccess(res, "All users fetched", { users });
+    return sendSuccess(res, "All users fetched", { users: users.map(publicUser) });
   } catch (error) {
     next(error);
   }
@@ -432,4 +360,5 @@ module.exports = {
   getOfficers,
   assignOfficerDepartment,
   getAllUsers,
+  getFallbackUser: (id) => inMemoryUsers.find((user) => user.id === id || user._id === id),
 };

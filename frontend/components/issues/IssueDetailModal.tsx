@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useRef } from "react";
-import { ImageMetadata, Issue, MUNICIPAL_DEPARTMENTS } from "@/types";
+import React, { useEffect, useState, useRef } from "react";
+import { ImageMetadata, Issue, User, MUNICIPAL_DEPARTMENTS } from "@/types";
 import { CategoryBadge, StatusBadge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { api } from "@/services/api";
@@ -18,8 +18,8 @@ interface IssueDetailModalProps {
   ) => void;
   onReassignDepartment?: (
     issueId: string,
-    department: { name: string; code: string; remarks: string }
-  ) => void;
+    department: { name: string; code: string; remarks: string; officerId?: string; jurisdictionCode?: string }
+  ) => void | Promise<void>;
   userRole?: string;
   officerDepartment?: string;
 }
@@ -71,6 +71,14 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
   );
   const [reallotRemarks, setReallotRemarks] = useState("");
   const [reallotError, setReallotError] = useState("");
+  const [targetOfficerId, setTargetOfficerId] = useState("");
+  const [targetJurisdictionCode, setTargetJurisdictionCode] = useState("");
+  const [officers, setOfficers] = useState<User[]>([]);
+  const [isReassigning, setIsReassigning] = useState(false);
+
+  useEffect(() => {
+    if (userRole === "admin") api.getOfficers().then(setOfficers).catch(() => setOfficers([]));
+  }, [userRole]);
 
   if (!issue) return null;
 
@@ -171,7 +179,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
     handleRemoveResolutionImage();
   };
 
-  const handleReallotSubmit = (e: React.FormEvent) => {
+  const handleReallotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reallotRemarks.trim()) {
       setReallotError("A transfer remark explaining why this issue is being reallocated is required.");
@@ -181,15 +189,24 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
     if (!targetDept) return;
 
     setReallotError("");
-    if (onReassignDepartment) {
-      onReassignDepartment(issue.id || issue._id || "", {
+    setIsReassigning(true);
+    try {
+      await onReassignDepartment?.(issue.id || issue._id || "", {
         name: targetDept.name,
         code: targetDept.code,
         remarks: reallotRemarks.trim(),
+        officerId: targetOfficerId || undefined,
+        jurisdictionCode: targetJurisdictionCode.trim() || undefined,
       });
+      setModalMode("view");
+      setReallotRemarks("");
+      setTargetOfficerId("");
+      setTargetJurisdictionCode("");
+    } catch (error) {
+      setReallotError(error instanceof Error ? error.message : "Department reassignment failed");
+    } finally {
+      setIsReassigning(false);
     }
-    setModalMode("view");
-    setReallotRemarks("");
   };
 
   return (
@@ -483,7 +500,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                 </label>
                 <select
                   value={targetDeptCode}
-                  onChange={(e) => setTargetDeptCode(e.target.value)}
+                  onChange={(e) => { setTargetDeptCode(e.target.value); setTargetOfficerId(""); setTargetJurisdictionCode(""); }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   {MUNICIPAL_DEPARTMENTS.map((dept) => (
@@ -495,6 +512,22 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
               </div>
 
               {/* Mandatory Reallotment Remark */}
+              {userRole === "admin" && (
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Manually verified jurisdiction code (optional)
+                  <input value={targetJurisdictionCode} onChange={(event) => setTargetJurisdictionCode(event.target.value)} placeholder="Use a configured ward/zone code when GPS cannot identify it" className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
+                  <span className="block mt-1 font-normal text-slate-500">Leave empty to use GPS. Explain any manual location correction in the transfer remark.</span>
+                </label>
+              )}
+              {userRole === "admin" && (
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Officer assignment
+                  <select value={targetOfficerId} onChange={(event) => setTargetOfficerId(event.target.value)} className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
+                    <option value="">Choose by workload within the jurisdiction</option>
+                    {officers.filter((officer) => officer.isActive !== false && officer.departmentCode === targetDeptCode).map((officer) => <option key={officer.id} value={officer.id}>{officer.name} ({officer.jurisdictionCodes?.join(", ") || "No jurisdiction configured"})</option>)}
+                  </select>
+                </label>
+              )}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
                   Transfer Reason / Officer Remark <span className="text-rose-500">*</span>
@@ -527,6 +560,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   variant="primary"
                   size="sm"
                   className="bg-blue-600 hover:bg-blue-700"
+                  isLoading={isReassigning}
                 >
                   Confirm Transfer
                 </Button>
@@ -601,6 +635,20 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
               </div>
 
               {/* Citizen Photo Proof */}
+              {issue.routing && (
+                <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 space-y-2">
+                  <h4 className="font-bold">Complaint routing</h4>
+                  <p>{issue.routing.state === "assigned" ? "Assigned to a municipal officer" : "Awaiting administrative review"}</p>
+                  {userRole === "admin" && <>
+                    <p>Method: {issue.routing.method?.replaceAll("_", " ")}</p>
+                    <p>Classification score: {issue.routing.classificationScore ?? "Unavailable"} · Confidence heuristic: {issue.routing.confidence ?? "Unavailable"} (not a probability)</p>
+                    <p>Department scores: {issue.routing.scores?.map((score) => `${score.code}: ${score.score}`).join(" · ") || "Unavailable"}</p>
+                    <p>Matched keywords: {issue.routing.matchedKeywords?.map((match) => `${match.term}${match.fuzzy ? " (fuzzy)" : ""}`).join(", ") || "None"}</p>
+                    <p>{issue.routing.explanation}</p>
+                    {issue.routing.reviewReason && <p className="font-semibold text-amber-700 dark:text-amber-400">Review reason: {issue.routing.reviewReason.replaceAll("_", " ")}</p>}
+                  </>}
+                </div>
+              )}
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
                   {citizenImages.length > 0 ? "Citizen Photo Proof" : "Issue illustration"}
@@ -660,6 +708,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                       </div>
                       <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700 mt-1">
                         {evt.remarks}
+                        {userRole === "admin" && evt.routing?.explanation && <span className="block mt-2">{evt.routing.explanation}</span>}
                       </p>
                     </div>
                   ))}

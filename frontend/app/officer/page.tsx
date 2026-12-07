@@ -14,14 +14,13 @@ import {
   MUNICIPAL_DEPARTMENTS,
   MunicipalDepartment,
 } from "@/types";
-import { mockIssues } from "@/services/mockData";
 import { api } from "@/services/api";
 import Link from "next/link";
 
 export default function OfficerPage() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [issues, setIssues] = useState<Issue[]>(mockIssues);
+  const [issues, setIssues] = useState<Issue[]>([]);
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
 
   // Officer Department is strictly assigned by Admin
@@ -73,9 +72,9 @@ export default function OfficerPage() {
     }).catch(() => {});
 
     api
-      .getIssues()
+      .getIssues({ assignedTo: "me" })
       .then((data) => {
-        if (data && data.length > 0) setIssues(data);
+        if (data) setIssues(data);
       })
       .catch(() => {});
   }, []);
@@ -97,6 +96,10 @@ export default function OfficerPage() {
     if (selectedDeptCode === "ALL") return issues;
 
     return issues.filter((i) => {
+      if (i.routing) return i.routing.state === "assigned" &&
+        (i.assignedOfficerId || i.assignedOfficer?.id) === currentUser?.id &&
+        i.assignedDepartment?.code === selectedDeptCode;
+      if (i.assignedDepartment?.code) return i.assignedDepartment.code === selectedDeptCode;
       const codeMatches = i.assignedDepartment?.code?.toUpperCase() === selectedDeptCode.toUpperCase();
       const catMatches = i.category === activeDepartment.category;
       const nameMatches = i.assignedDepartment?.name
@@ -105,7 +108,7 @@ export default function OfficerPage() {
 
       return codeMatches || catMatches || nameMatches;
     });
-  }, [issues, selectedDeptCode, activeDepartment]);
+  }, [issues, selectedDeptCode, activeDepartment, currentUser?.id]);
 
   // Tab filtered issues
   const filteredIssues = useMemo(() => {
@@ -142,8 +145,14 @@ export default function OfficerPage() {
     const targetId = selectedIssue.id || selectedIssue._id || "";
 
     try {
-      await api.updateStatus(targetId, status, remarks, evidenceUrl, evidenceDetails);
-    } catch {}
+      if (!await api.updateStatus(targetId, status, remarks, evidenceUrl, evidenceDetails)) {
+        setToastMessage("Status update failed. Please retry.");
+        return;
+      }
+    } catch {
+      setToastMessage("Status update failed. Please retry.");
+      return;
+    }
 
     const updatedImages =
       evidenceUrl && !selectedIssue.resolutionImages?.includes(evidenceUrl)
@@ -180,47 +189,16 @@ export default function OfficerPage() {
     issueId: string,
     target: { name: string; code: string; remarks: string }
   ) => {
-    try {
-      await api.assignDepartment(issueId, {
-        departmentName: target.name,
-        departmentCode: target.code,
-        officerName: currentUser?.name || "Field Officer",
-        remarks: target.remarks,
-      });
-    } catch {}
-
-    const updatedList = issues.map((i) => {
-      if (i.id === issueId || i._id === issueId) {
-        return {
-          ...i,
-          status: "assigned" as IssueStatus,
-          assignedDepartment: {
-            id: `dept-${target.code.toLowerCase()}`,
-            name: target.name,
-            code: target.code,
-          },
-          timeline: [
-            ...(i.timeline || []),
-            {
-              status: "assigned" as IssueStatus,
-              remarks: `Transferred to ${target.name} (${target.code}) by ${currentUser?.name || "Officer"}: ${target.remarks}`,
-              updatedBy: currentUser
-                ? { id: currentUser.id, name: currentUser.name, role: currentUser.role }
-                : undefined,
-              timestamp: new Date().toISOString(),
-            },
-          ],
-          updatedAt: new Date().toISOString(),
-        };
-      }
-      return i;
+    const updated = await api.assignDepartment(issueId, {
+      departmentName: target.name,
+      departmentCode: target.code,
+      remarks: target.remarks,
     });
-
-    setIssues(updatedList);
-    setSelectedIssue(null); // Close modal on reallotment
-    setToastMessage(
-      `Complaint #${issueId} reallocated to ${target.name} with your transfer remarks.`
-    );
+    setIssues((previous) => previous.filter((issue) => issue.id !== issueId && issue._id !== issueId));
+    setSelectedIssue(null);
+    setToastMessage(updated.routing?.state === "assigned"
+      ? `Complaint #${issueId} transferred to ${target.name}.`
+      : `Complaint #${issueId} forwarded for administrative review.`);
   };
 
   if (

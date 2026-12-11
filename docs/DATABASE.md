@@ -138,3 +138,19 @@ The existing `assignedDepartment`, `assignedDepartmentId`, `assignedOfficer`, an
 Indexes: `departments.jurisdictions.boundary` (`2dsphere`), compound user eligibility fields (`role`, `departmentCode`, `jurisdictionCodes`, `isActive`), issue officer/status, and routing-state/creation-time. Deploy indexes before enabling traffic on an existing production database; no existing complaint records need rewriting.
 
 Assignment transactions increment the destination department's `routingRevision` before selecting an officer. Concurrent routes retry on write conflicts with a fresh workload snapshot; selected-officer availability updates and issue/audit writes commit together. Requires a replica set/Atlas. The initial complaint saves its detected/confirmed category and department separately so a routing transaction failure can be recorded as `manual_review` without discarding the submission. If a follow-up database write also fails, the persisted `pending` record remains in the admin review queue.
+
+---
+
+## 6. Deadline Escalation Schema Extensions
+
+| Collection | Added fields | Purpose |
+|---|---|---|
+| `issues` | `priority` (default `medium`); optional `escalation: { level, levelKey, startedAt, deadlineHours, dueAt, lastEscalatedAt, currentAuthority, history[] }` | Current deadline and accountable authority; append-only escalation history (`fromLevel`, `toLevel`, `previousAuthority`, `currentAuthority`, `reason`, `missedDueAt`, `nextDueAt`, `skippedLevels`, `trigger`, `escalatedAt`) |
+| `issues.timeline` | `action: "escalation" \| "priority_change"` events | Public audit entries (no official names) |
+| `departments` | `supervisorId` (ref `User`); existing `headOfficerId` is now used as the department head | Escalation levels 1 and 2 |
+| `escalationpolicies` (new) | `key: "default"`, `enabled`, `deadlines: [{category, priority, hours}]`, `levels: [{key, enabled, responseHours}]`, `municipalAdministratorId`, `updatedBy` | Administrator configuration; missing values fall back to `backend/src/config/escalation.js` |
+| `notifications` (new) | `recipientId`, `type`, `title`, `message`, `issueId`, `data`, `readAt`, unique sparse `dedupeKey` | In-app notifications, delivered once per person per escalation level |
+
+Indexes: issues `{ status, escalation.dueAt }` (scheduler scan) and `{ escalation.currentAuthority.userId, status }`; notifications `{ recipientId, createdAt }`, `{ recipientId, readAt }` and unique `dedupeKey`.
+
+Existing complaints are not migrated by a script. The scheduler gives open complaints without `escalation.dueAt` a deadline measured from their original `createdAt`, so long-open complaints escalate on the first run (see [deadline-escalation.md](./deadline-escalation.md#first-run-on-an-existing-database)).

@@ -1,4 +1,8 @@
-import { ApiResponse, ImageMetadata, Issue, IssueStatus, IssueSubmission, OverviewStats, RoutingPreview, Scheme, User } from "../types";
+import {
+  ApiResponse, AppNotification, EscalationDepartment, EscalationOverview, EscalationPolicy, EscalationPolicyUpdate,
+  EscalationRunResult, EscalationSettings, ImageMetadata, Issue, IssuePriority, IssueStatus, IssueSubmission,
+  OverviewStats, RoutingPreview, Scheme, User,
+} from "../types";
 import { mockIssues, mockSchemes, mockStats, mockUser } from "./mockData";
 
 const getApiBaseUrl = (): string => {
@@ -16,6 +20,21 @@ export const getAuthHeaders = (): Record<string, string> => {
   if (typeof window === "undefined") return {};
   const token = localStorage.getItem("nivaran-token");
   return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+// Administrative requests surface the server's message instead of silently using mock data.
+const requestJson = async <T>(path: string, init: RequestInit = {}, fallbackMessage = "Request failed. Please retry."): Promise<T> => {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    cache: "no-store",
+    ...init,
+    headers: { "Content-Type": "application/json", ...getAuthHeaders(), ...(init.headers || {}) },
+  });
+  let json: ApiResponse<T> | null = null;
+  try {
+    json = await res.json();
+  } catch {}
+  if (!res.ok || !json?.success) throw new Error(json?.message || fallbackMessage);
+  return json.data;
 };
 
 export const api = {
@@ -527,6 +546,61 @@ export const api = {
       const nextCount = (found?.supportCount || 0) + 1;
       return { supportCount: nextCount, hasSupported: true };
     }
+  },
+
+  async updateIssuePriority(id: string, priority: IssuePriority, remarks?: string): Promise<Issue> {
+    const data = await requestJson<{ issue: Issue }>(`/issues/${id}/priority`, {
+      method: "PATCH",
+      body: JSON.stringify({ priority, remarks }),
+    }, "Priority update failed");
+    return data.issue;
+  },
+
+  // Deadline escalation (administrators)
+  async getEscalationOverview(): Promise<EscalationOverview> {
+    return requestJson<EscalationOverview>("/escalations/overview", {}, "Could not load escalations");
+  },
+
+  async getEscalationSettings(): Promise<EscalationSettings> {
+    return requestJson<EscalationSettings>("/escalations/policy", {}, "Could not load the escalation policy");
+  },
+
+  async updateEscalationPolicy(update: EscalationPolicyUpdate): Promise<EscalationPolicy> {
+    const data = await requestJson<{ policy: EscalationPolicy }>("/escalations/policy", {
+      method: "PUT",
+      body: JSON.stringify(update),
+    }, "Could not save the escalation policy");
+    return data.policy;
+  },
+
+  async updateDepartmentAuthorities(code: string, authorities: { supervisorId?: string | null; headOfficerId?: string | null }): Promise<EscalationDepartment> {
+    const data = await requestJson<{ department: EscalationDepartment }>(`/escalations/departments/${encodeURIComponent(code)}`, {
+      method: "PUT",
+      body: JSON.stringify(authorities),
+    }, "Could not update department authorities");
+    return data.department;
+  },
+
+  async runEscalationCheck(): Promise<EscalationRunResult> {
+    const data = await requestJson<{ result: EscalationRunResult }>("/escalations/run", { method: "POST" }, "Escalation check failed");
+    return data.result;
+  },
+
+  // Notifications
+  async getNotifications(): Promise<{ notifications: AppNotification[]; unreadCount: number }> {
+    try {
+      return await requestJson<{ notifications: AppNotification[]; unreadCount: number }>("/notifications");
+    } catch {
+      return { notifications: [], unreadCount: 0 };
+    }
+  },
+
+  async markNotificationRead(id: string): Promise<void> {
+    await requestJson(`/notifications/${id}/read`, { method: "PATCH" });
+  },
+
+  async markAllNotificationsRead(): Promise<void> {
+    await requestJson("/notifications/read-all", { method: "PATCH" });
   },
 
   // Analytics (Phase 2 Module E)

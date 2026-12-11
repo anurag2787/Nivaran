@@ -9,6 +9,8 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { Button } from "@/components/ui/Button";
 import { IssueDetailModal } from "@/components/issues/IssueDetailModal";
 import { DisclosureApprovals } from "@/components/corruption/DisclosureApprovals";
+import { EscalationDashboard } from "@/components/escalation/EscalationDashboard";
+import { EscalationBadge, PriorityBadge } from "@/components/escalation/escalationDisplay";
 import {
   User,
   Issue,
@@ -27,8 +29,8 @@ export default function AdminPage() {
   const [routingFilter, setRoutingFilter] = useState("all");
   const [routingError, setRoutingError] = useState<string | null>(null);
 
-  // Active Admin View Tab: "officers" | "grievances" | "performance"
-  const [activeAdminTab, setActiveAdminTab] = useState<"officers" | "grievances" | "performance" | "disclosures">("officers");
+  // Active Admin View Tab
+  const [activeAdminTab, setActiveAdminTab] = useState<"officers" | "grievances" | "escalations" | "performance" | "disclosures">("officers");
 
   // Officers & Users Management State
   const [officers, setOfficers] = useState<User[]>([]);
@@ -133,6 +135,19 @@ export default function AdminPage() {
     setIssues((previous) => previous.map((issue) => (issue.id === issueId || issue._id === issueId) ? updated : issue));
     setSelectedIssue(updated);
     setRoutingError(null);
+  };
+
+  const handleIssueUpdated = (updated: Issue) => {
+    const updatedId = updated.id || updated._id;
+    setIssues((previous) => previous.map((issue) => (issue.id === updatedId || issue._id === updatedId) ? updated : issue));
+    setSelectedIssue(updated);
+  };
+
+  // Escalation dashboard rows open the same management modal as the ledger.
+  const handleOpenEscalatedIssue = async (issueId: string) => {
+    const known = issues.find((issue) => issue.id === issueId || issue._id === issueId);
+    const fresh = await api.getIssueById(issueId);
+    if (fresh || known) setSelectedIssue(fresh || known || null);
   };
 
   // Form submit: Appoint / Assign Officer by Email
@@ -368,6 +383,15 @@ export default function AdminPage() {
             📋 Master Grievances Ledger ({issues.length})
           </button>
           <button
+            onClick={() => setActiveAdminTab("escalations")}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${activeAdminTab === "escalations"
+                ? "bg-purple-600 text-white shadow-sm"
+                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+              }`}
+          >
+            ⏰ Deadline Escalations
+          </button>
+          <button
             onClick={() => setActiveAdminTab("performance")}
             className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${activeAdminTab === "performance"
                 ? "bg-purple-600 text-white shadow-sm"
@@ -385,6 +409,10 @@ export default function AdminPage() {
         </div>
 
         {activeAdminTab === "disclosures" && currentUser?.role === "admin" && <DisclosureApprovals />}
+
+        {activeAdminTab === "escalations" && currentUser?.role === "admin" && (
+          <EscalationDashboard onOpenIssue={handleOpenEscalatedIssue} />
+        )}
 
         {/* TAB 1: OFFICER DESIGNATION & ORGANIZATION ALLOCATION */}
         {activeAdminTab === "officers" && (
@@ -780,6 +808,7 @@ export default function AdminPage() {
                       <th className="py-3 px-4">Category</th>
                       <th className="py-3 px-4">Department</th>
                       <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Priority / Deadline</th>
                       <th className="py-3 px-4">Area</th>
                       <th className="py-3 px-4">Supports</th>
                       <th className="py-3 px-4 text-right">Action</th>
@@ -811,6 +840,12 @@ export default function AdminPage() {
                         </td>
                         <td className="py-3.5 px-4">
                           <StatusBadge status={issue.status} />
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-col gap-1">
+                            <PriorityBadge priority={issue.priority} />
+                            <EscalationBadge issue={issue} />
+                          </div>
                         </td>
                         <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 font-medium">
                           {issue.location.area}
@@ -1127,6 +1162,7 @@ export default function AdminPage() {
         userRole="admin"
         onStatusUpdate={handleStatusChange}
         onReassignDepartment={handleReassignDepartment}
+        onIssueUpdated={handleIssueUpdated}
       />
 
       <Footer />

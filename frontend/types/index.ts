@@ -139,6 +139,158 @@ export interface IssueRouting {
   reviewReason?: string;
 }
 
+export type IssuePriority = "low" | "medium" | "high" | "critical";
+
+export const ISSUE_PRIORITIES: IssuePriority[] = ["low", "medium", "high", "critical"];
+
+export type EscalationLevelKey =
+  | "assigned_officer"
+  | "department_supervisor"
+  | "department_head"
+  | "municipal_administrator";
+
+// userId and name are only returned to administrators and the complaint's managers.
+export interface EscalationAuthority {
+  level: number;
+  key: EscalationLevelKey;
+  label: string;
+  userId?: string | null;
+  name?: string;
+}
+
+export interface EscalationEvent {
+  fromLevel: number;
+  toLevel: number;
+  previousAuthority?: EscalationAuthority;
+  currentAuthority?: EscalationAuthority;
+  reason?: string;
+  missedDueAt?: string;
+  nextDueAt?: string;
+  skippedLevels?: Array<{ key: EscalationLevelKey; reason: string }>;
+  trigger?: "scheduler" | "manual_run";
+  escalatedAt: string;
+}
+
+export interface IssueEscalation {
+  level: number;
+  levelKey: EscalationLevelKey;
+  startedAt?: string;
+  deadlineHours?: number;
+  dueAt?: string;
+  lastEscalatedAt?: string;
+  currentAuthority?: EscalationAuthority;
+  history?: EscalationEvent[];
+}
+
+export interface EscalationLevelConfig {
+  level: number;
+  key: EscalationLevelKey;
+  label: string;
+  enabled: boolean;
+  required: boolean;
+  responseHours: number | null;
+}
+
+export interface EscalationPolicy {
+  enabled: boolean;
+  deadlines: Record<IssueCategory, Record<IssuePriority, number>>;
+  levels: EscalationLevelConfig[];
+  municipalAdministratorId: string | null;
+  updatedAt?: string | null;
+}
+
+export interface EscalationPolicyUpdate {
+  enabled?: boolean;
+  deadlines?: Partial<Record<IssueCategory, Partial<Record<IssuePriority, number>>>>;
+  levels?: Array<{ key: EscalationLevelKey; enabled?: boolean; responseHours?: number }>;
+  municipalAdministratorId?: string | null;
+}
+
+export interface EscalationDepartment {
+  code: string;
+  name: string;
+  supervisorId: string | null;
+  headOfficerId: string | null;
+}
+
+export interface EscalationStaffMember {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  departmentCode: string;
+}
+
+export interface EscalationRunResult {
+  enabled: boolean;
+  initialized: number;
+  checked: number;
+  escalated: number;
+  unchanged: number;
+  failed: number;
+  notified: number;
+}
+
+export interface EscalationSchedulerStatus {
+  enabled: boolean;
+  intervalMinutes: number;
+  running: boolean;
+  lastRunAt: string | null;
+  lastResult: EscalationRunResult | null;
+  lastError: string | null;
+}
+
+export interface EscalationSettings {
+  policy: EscalationPolicy;
+  departments: EscalationDepartment[];
+  staff: EscalationStaffMember[];
+  priorities: IssuePriority[];
+  categories: IssueCategory[];
+  scheduler: EscalationSchedulerStatus;
+}
+
+export interface OverdueComplaint {
+  id: string;
+  title: string;
+  category: IssueCategory;
+  priority: IssuePriority;
+  status: IssueStatus;
+  department: string | null;
+  officer: string | null;
+  level: number;
+  levelKey: EscalationLevelKey;
+  currentAuthority?: EscalationAuthority;
+  dueAt: string;
+  lastEscalatedAt: string | null;
+  overdueHours: number;
+}
+
+export interface RecentEscalation extends EscalationEvent {
+  issueId: string;
+  title: string;
+  category: IssueCategory;
+  status: IssueStatus;
+}
+
+export interface EscalationOverview {
+  summary: { tracked: number; overdue: number; dueSoon: number; escalated: number; atFinalLevel: number };
+  levels: Array<EscalationLevelConfig & { count: number; overdue: number }>;
+  overdue: OverdueComplaint[];
+  recent: RecentEscalation[];
+  policyEnabled: boolean;
+  scheduler: EscalationSchedulerStatus;
+}
+
+export interface AppNotification {
+  id: string;
+  type: "escalation";
+  title: string;
+  message: string;
+  issueId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
 export interface IssueLocation {
   address: string;
   area: string;
@@ -194,6 +346,8 @@ export interface Issue {
   };
   assignedOfficerId?: string;
   routing?: IssueRouting;
+  priority?: IssuePriority;
+  escalation?: IssueEscalation;
   images: string[];
   imageDetails?: ImageMetadata[];
   resolutionImages: string[];

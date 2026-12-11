@@ -29,6 +29,12 @@ const departmentSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    // Escalation authority between the assigned officer and the department head.
+    supervisorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
     isActive: { type: Boolean, default: true },
     routingKeywords: [{
       _id: false,

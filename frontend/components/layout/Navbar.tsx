@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ThemeToggle } from "../theme/ThemeToggle";
+import { NotificationBell } from "./NotificationBell";
 import { User, UserRole } from "@/types";
 import { api } from "@/services/api";
 
@@ -105,6 +106,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
 
             {currentUser ? (
               <div className="flex items-center gap-2">
+                <NotificationBell />
                 <Link
                   href="/profile"
                   className="flex items-center gap-2 py-1 px-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors text-xs font-bold"

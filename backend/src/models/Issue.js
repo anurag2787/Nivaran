@@ -1,4 +1,36 @@
 const mongoose = require("mongoose");
+const { PRIORITIES, LEVELS, FINAL_LEVEL } = require("../config/escalation");
+
+const LEVEL_KEYS = LEVELS.map((level) => level.key);
+
+// Snapshot of the person accountable at a level. userId is null when the level is
+// held collectively (e.g. all administrators) or the complaint had no officer yet.
+const escalationAuthoritySchema = new mongoose.Schema(
+  {
+    level: { type: Number, min: 0, max: FINAL_LEVEL },
+    key: { type: String, enum: LEVEL_KEYS },
+    label: String,
+    userId: { type: mongoose.Schema.Types.Mixed, default: null },
+    name: { type: String, default: "" },
+  },
+  { _id: false }
+);
+
+const escalationEventSchema = new mongoose.Schema(
+  {
+    fromLevel: { type: Number, required: true },
+    toLevel: { type: Number, required: true },
+    previousAuthority: escalationAuthoritySchema,
+    currentAuthority: escalationAuthoritySchema,
+    reason: { type: String, required: true },
+    missedDueAt: Date,
+    nextDueAt: Date,
+    skippedLevels: [{ _id: false, key: String, reason: String }],
+    trigger: { type: String, enum: ["scheduler", "manual_run"], default: "scheduler" },
+    escalatedAt: { type: Date, required: true },
+  },
+  { _id: false }
+);
 
 const issueTimelineSchema = new mongoose.Schema(
   {
@@ -149,6 +181,24 @@ const issueSchema = new mongoose.Schema(
     },
     supporters: [{ type: String }],
     timeline: [issueTimelineSchema],
+    priority: {
+      type: String,
+      enum: PRIORITIES,
+      default: "medium",
+    },
+    escalation: {
+      type: new mongoose.Schema({
+        level: { type: Number, min: 0, max: FINAL_LEVEL, default: 0 },
+        levelKey: { type: String, enum: LEVEL_KEYS, default: LEVEL_KEYS[0] },
+        startedAt: Date,
+        deadlineHours: Number,
+        dueAt: Date,
+        lastEscalatedAt: Date,
+        currentAuthority: escalationAuthoritySchema,
+        history: [escalationEventSchema],
+      }, { _id: false }),
+      default: undefined, // Legacy complaints are backfilled by the escalation scheduler.
+    },
   },
   {
     timestamps: true,
@@ -158,5 +208,7 @@ const issueSchema = new mongoose.Schema(
 
 issueSchema.index({ assignedOfficerId: 1, status: 1 });
 issueSchema.index({ "routing.state": 1, createdAt: -1 });
+issueSchema.index({ status: 1, "escalation.dueAt": 1 });
+issueSchema.index({ "escalation.currentAuthority.userId": 1, status: 1 });
 
 module.exports = mongoose.model("Issue", issueSchema);

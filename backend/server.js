@@ -13,6 +13,7 @@ dotenv.config();
 const connectDB = require("./src/config/db");
 const apiRoutes = require("./src/routes");
 const errorHandler = require("./src/middleware/errorHandler");
+const { startEscalationScheduler } = require("./src/services/escalation/scheduler");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -77,6 +78,8 @@ if (!process.env.VERCEL) {
   app.listen(PORT, () => {
     console.log(`🚀 Nivaran Server running on http://localhost:${PORT}`);
   });
+  // Serverless platforms cannot keep timers alive; they call /api/v1/escalations/cron.
+  startEscalationScheduler();
 }
 
 module.exports = app;

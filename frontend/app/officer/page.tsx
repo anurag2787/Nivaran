@@ -7,6 +7,7 @@ import { IssueCard } from "@/components/issues/IssueCard";
 import { IssueDetailModal } from "@/components/issues/IssueDetailModal";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { InvestigationDashboard } from "@/components/corruption/InvestigationDashboard";
+import { EscalationBadge, PriorityBadge, isOverdue, useNow } from "@/components/escalation/escalationDisplay";
 import {
   User,
   Issue,
@@ -18,6 +19,9 @@ import {
 import { api } from "@/services/api";
 import Link from "next/link";
 
+const isEscalatedToMe = (issue: Issue, userId?: string) =>
+  Boolean(userId && (issue.escalation?.level ?? 0) > 0 && issue.escalation?.currentAuthority?.userId === userId);
+
 export default function OfficerPage() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -28,7 +32,8 @@ export default function OfficerPage() {
   const [selectedDeptCode, setSelectedDeptCode] = useState<string>("PWD");
 
   // Filter Tabs: all, pending, in_progress, resolved
-  const [activeTab, setActiveTab] = useState<"all" | "pending" | "in_progress" | "resolved">("all");
+  const [activeTab, setActiveTab] = useState<"all" | "pending" | "in_progress" | "resolved" | "overdue">("all");
+  const now = useNow();
 
   // Notification Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -97,6 +102,8 @@ export default function OfficerPage() {
     if (selectedDeptCode === "ALL") return issues;
 
     return issues.filter((i) => {
+      // Complaints escalated to this officer (as supervisor or head) belong in their queue.
+      if (isEscalatedToMe(i, currentUser?.id)) return true;
       if (i.routing) return i.routing.state === "assigned" &&
         (i.assignedOfficerId || i.assignedOfficer?.id) === currentUser?.id &&
         i.assignedDepartment?.code === selectedDeptCode;
@@ -118,9 +125,10 @@ export default function OfficerPage() {
       if (activeTab === "in_progress")
         return i.status === "in_progress" || i.status === "awaiting_verification";
       if (activeTab === "resolved") return i.status === "resolved";
+      if (activeTab === "overdue") return isOverdue(i, now);
       return true;
     });
-  }, [departmentIssues, activeTab]);
+  }, [departmentIssues, activeTab, now]);
 
   // Dynamic KPI Stats for current department
   const stats = useMemo(() => {
@@ -132,8 +140,10 @@ export default function OfficerPage() {
       (i) => i.status === "in_progress" || i.status === "awaiting_verification"
     ).length;
     const resolved = departmentIssues.filter((i) => i.status === "resolved").length;
-    return { total, pending, active, resolved };
-  }, [departmentIssues]);
+    const overdue = departmentIssues.filter((i) => isOverdue(i, now)).length;
+    const escalatedToMe = departmentIssues.filter((i) => isEscalatedToMe(i, currentUser?.id)).length;
+    return { total, pending, active, resolved, overdue, escalatedToMe };
+  }, [departmentIssues, now, currentUser?.id]);
 
   // Update Status handler (Start Remediation or Resolve)
   const handleStatusChange = async (
@@ -342,7 +352,7 @@ export default function OfficerPage() {
         </div>
 
         {/* Real-time KPI Stats for Active Department */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
           <StatCard
             label="Total in Department"
             value={stats.total.toString()}
@@ -364,6 +374,12 @@ export default function OfficerPage() {
             value={stats.resolved.toString()}
             subtitle="Closed with audit trail"
             changeType="positive"
+          />
+          <StatCard
+            label="Overdue"
+            value={stats.overdue.toString()}
+            subtitle={stats.escalatedToMe ? `${stats.escalatedToMe} escalated to you` : "Past resolution deadline"}
+            changeType={stats.overdue > 0 ? "negative" : "neutral"}
           />
         </div>
 
@@ -410,6 +426,16 @@ export default function OfficerPage() {
             >
               ✓ Resolved ({stats.resolved})
             </button>
+            <button
+              onClick={() => setActiveTab("overdue")}
+              className={`px-3.5 py-2 rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === "overdue"
+                  ? "bg-rose-600 text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              }`}
+            >
+              ⏰ Overdue ({stats.overdue})
+            </button>
           </div>
 
           <div className="text-xs text-slate-500 font-medium">
@@ -449,6 +475,14 @@ export default function OfficerPage() {
                   imagePriority={index < 3}
                   onSelect={(selected) => setSelectedIssue(selected)}
                 />
+                {issue.escalation?.dueAt && (
+                  <div className={`mt-2 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${isOverdue(issue, now)
+                    ? "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800"
+                    : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800"}`}>
+                    <PriorityBadge priority={issue.priority} />
+                    <EscalationBadge issue={issue} />
+                  </div>
+                )}
               </div>
             ))}
           </div>

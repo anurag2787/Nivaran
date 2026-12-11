@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Issue } from "@/types";
 import { api } from "@/services/api";
 import { IssueImage } from "@/components/issues/IssueImage";
+import { EscalationPanel } from "@/components/escalation/EscalationPanel";
 
 function SingleIssueContent() {
   const params = useParams();
@@ -161,6 +162,9 @@ function SingleIssueContent() {
             </div>
           )}
         </div>
+
+        {/* Resolution deadline & escalation (read-only on the public page) */}
+        <EscalationPanel issue={issue} />
 
         {/* Timeline */}
         <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">

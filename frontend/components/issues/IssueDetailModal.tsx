@@ -6,6 +6,7 @@ import { CategoryBadge, StatusBadge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { api } from "@/services/api";
 import { IssueImage } from "./IssueImage";
+import { EscalationPanel } from "../escalation/EscalationPanel";
 
 interface IssueDetailModalProps {
   issue: Issue | null;
@@ -22,6 +23,7 @@ interface IssueDetailModalProps {
   ) => void | Promise<void>;
   userRole?: string;
   officerDepartment?: string;
+  onIssueUpdated?: (issue: Issue) => void;
 }
 
 const SAMPLE_PROOF_PHOTOS = [
@@ -50,6 +52,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
   onReassignDepartment,
   userRole = "citizen",
   officerDepartment,
+  onIssueUpdated,
 }) => {
   // Resolution form state
   const [modalMode, setModalMode] = useState<"view" | "resolve" | "reallot">("view");
@@ -633,6 +636,13 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
                   )}
                 </div>
               </div>
+
+              <EscalationPanel
+                key={`${issue.id || issue._id}-${issue.priority || "medium"}`}
+                issue={issue}
+                userRole={userRole}
+                onIssueUpdated={onIssueUpdated}
+              />
 
               {/* Citizen Photo Proof */}
               {issue.routing && (

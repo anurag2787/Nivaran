@@ -48,3 +48,7 @@ Failed/uncertain routing keeps `status=submitted` and sets `routing.state=manual
 Administrators can override departments and select eligible officers through the existing reassignment action with a mandatory remark. A manually verified, configured jurisdiction code can resolve missing/ambiguous GPS review cases and is recorded explicitly in the explanation. Current assignees can transfer complaints to another configured department. Transfers clear the previous officer, check destination jurisdiction and rerun workload selection; missing coverage/officers sends the complaint back to review. Each routing event records an internal snapshot in the existing timeline. Citizens see assignment/review state and public timeline remarks; internal scores and explanations are restricted to administrators.
 
 Legacy complaints without routing metadata keep their existing department workflow. New routing operations are idempotent once automatic processing has completed; manual overrides are explicit audited operations.
+
+## 5. Deadline Escalation
+
+Escalation adds no new status. While a complaint is `submitted`, `assigned`, `in_progress` or `reopened`, a missed deadline escalates it (assigned officer → department supervisor → department head → municipal administrator). Each escalation appends a timeline event with the complaint's current status and `action: "escalation"`. The deadline is paused in `awaiting_verification`, and `resolved`/`rejected` complaints are never escalated. See [deadline-escalation.md](./deadline-escalation.md).

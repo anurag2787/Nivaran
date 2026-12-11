@@ -22,5 +22,7 @@ router.use("/analytics", analyticsRoutes);
 router.use("/ai", require("./aiRoutes"));
 router.use("/upload", require("./uploadRoutes"));
 router.use("/corruption", require("./corruptionRoutes"));
+router.use("/escalations", require("./escalationRoutes"));
+router.use("/notifications", require("./notificationRoutes"));
 
 module.exports = router;

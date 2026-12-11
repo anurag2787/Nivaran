@@ -120,3 +120,10 @@ Administrator routing response fields:
 ```
 
 Configuration and real-boundary setup are documented in [README.md](../README.md#-automated-routing-setup--workflow).
+
+### 3.6 Deadline Escalation
+
+- Issue responses include `priority` (`low | medium | high | critical`, default `medium`) and an `escalation` object: `{ level, levelKey, startedAt, deadlineHours, dueAt, lastEscalatedAt, currentAuthority, history[] }`. Administrators, the assigned officer and the current escalation authority receive authority names/IDs. Other readers receive levels, labels, reasons and times only.
+- `PATCH /api/v1/issues/:id/priority` (admin): `{ priority, remarks? }`. Recomputes the officer deadline while the complaint is at level 0; returns `409` if it was escalated concurrently.
+- `GET /api/v1/issues?assignedTo=me` also returns complaints currently escalated to the signed-in officer (as supervisor or department head), who may then update their status.
+- `/api/v1/escalations/*` (admin: `overview`, `policy`, `departments/:code`, `run`; `cron` with `CRON_SECRET`) and `/api/v1/notifications` (authenticated). Request and response details are in [deadline-escalation.md](./deadline-escalation.md#api-endpoints).

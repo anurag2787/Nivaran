@@ -8,6 +8,7 @@ const {
   previewRouting,
   updateStatus,
   assignDepartment,
+  updatePriority,
   attachEvidence,
   supportIssue,
 } = require("../controllers/issueController");
@@ -25,6 +26,7 @@ router.patch("/:id/status", requireAuth, updateStatus);
 router.put("/:id/status", requireAuth, updateStatus);
 router.patch("/:id/assign", requireAuth, requireRole("officer", "admin"), assignDepartment);
 router.put("/:id/assign", requireAuth, requireRole("officer", "admin"), assignDepartment);
+router.patch("/:id/priority", requireAuth, requireRole("admin"), updatePriority);
 router.post("/:id/evidence", requireAuth, requireRole("officer", "admin"), attachEvidence);
 router.post("/:id/support", supportIssue);
 

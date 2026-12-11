@@ -5,6 +5,8 @@ const { classifyComplaint, classificationDetails } = require("../services/routin
 const { getRoutingCatalog, registerDepartment, publicDepartment } = require("../services/routing/catalog");
 const { validCoordinates } = require("../services/routing/geography");
 const { canManageIssue, presentIssue } = require("../services/routing/permissions");
+const { getPolicy, normalizePolicy, initialEscalation, deadlineHours, HOUR_MS } = require("../services/escalation/policy");
+const { PRIORITIES, EXCLUDED_STATUSES } = require("../config/escalation");
 const { sendSuccess, sendError } = require("../utils/response");
 
 // Initial mock issues with full Phase 2 details
@@ -309,6 +311,8 @@ const createIssue = async (req, res, next) => {
         remarks: registered ? `Grievance registered with ${registered.name}${overridden ? " (citizen selection)" : ""}` : "Grievance registered for administrative review",
         routing, updatedBy: actorId(req.user) }],
     });
+    // A policy read failure must not block submission; defaults still give a deadline.
+    issue.escalation = initialEscalation(issue, await getPolicy().catch(() => normalizePolicy()), new Date());
     try {
       await issue.validate();
     } catch (error) {
@@ -372,6 +376,42 @@ const assignDepartment = async (req, res, next) => {
     const updated = await routeIssue(issue._id, { departmentCode: departmentCode.trim().toUpperCase(), officerId, jurisdictionCode: jurisdictionCode?.trim(),
       remarks: remarks.trim(), actor: req.user });
     return sendSuccess(res, "Department assignment updated", { issue: presentIssue(updated, req.user) });
+  } catch (error) { next(error); }
+};
+
+// Priority changes recompute the officer's deadline from the original start time while
+// the complaint is still at level 0. After escalation, the current authority keeps its
+// response window. The conditional update refuses to overwrite a concurrent escalation.
+const updatePriority = async (req, res, next) => {
+  try {
+    const { priority, remarks = "" } = req.body;
+    if (!PRIORITIES.includes(priority)) return sendError(res, `Priority must be one of: ${PRIORITIES.join(", ")}`, [], 400);
+    if (typeof remarks !== "string" || remarks.length > 1000) return sendError(res, "Remarks must be text up to 1000 characters", [], 400);
+    if (!mongoose.isValidObjectId(req.params.id)) return sendError(res, "Demo complaints cannot be reprioritised. Submit a stored complaint first.", [], 400);
+    const issue = await Issue.findById(req.params.id);
+    if (!issue) return sendError(res, "Issue not found", [], 404);
+
+    const escalation = issue.escalation;
+    const set = { priority };
+    if (!EXCLUDED_STATUSES.includes(issue.status)) {
+      const policy = await getPolicy();
+      if (!escalation?.dueAt) {
+        set.escalation = initialEscalation({ category: issue.category, priority }, policy, issue.createdAt || new Date());
+      } else if (escalation.level === 0) {
+        const hours = deadlineHours(policy, issue.category, priority);
+        const startedAt = escalation.startedAt || issue.createdAt;
+        Object.assign(set, { "escalation.deadlineHours": hours, "escalation.startedAt": startedAt,
+          "escalation.dueAt": new Date(new Date(startedAt).getTime() + hours * HOUR_MS) });
+      }
+    }
+    const updated = await Issue.findOneAndUpdate(
+      { _id: issue._id, "escalation.level": escalation?.level ?? { $exists: false }, "escalation.dueAt": escalation?.dueAt ?? { $exists: false } },
+      { $set: set, $push: { timeline: { status: issue.status, action: "priority_change", updatedBy: actorId(req.user), timestamp: new Date(),
+        remarks: `Priority set to ${priority}.${remarks.trim() ? ` ${remarks.trim()}` : ""}` } } },
+      { returnDocument: "after", runValidators: true }
+    );
+    if (!updated) return sendError(res, "This complaint was escalated or updated meanwhile. Refresh and try again.", [], 409);
+    return sendSuccess(res, "Issue priority updated", { issue: presentIssue(updated, req.user) });
   } catch (error) { next(error); }
 };
 
@@ -464,6 +504,7 @@ module.exports = {
   previewRouting,
   updateStatus,
   assignDepartment,
+  updatePriority,
   attachEvidence,
   supportIssue,
 };
